@@ -54,8 +54,8 @@ export const hear = (html: string) => {
   if (asking.size) {
     const box = parseTemplates(html);
     for (const part of [...box.content.children] as HTMLTemplateElement[]) {
-      const { toast: t, open, location: path, title } = part.dataset;
-      if (t !== undefined || open !== undefined || path !== undefined || title !== undefined) part.remove();
+      const { toast: t, open, location: path, address, title } = part.dataset;
+      if (t !== undefined || open !== undefined || path !== undefined || address !== undefined || title !== undefined) part.remove();
     }
     if (box.content.children.length) heard.push([performance.now(), location.href, box.innerHTML]);
   }
@@ -67,6 +67,14 @@ export const apply = (html: string, asked = Infinity) => {
   tag = null;
   const here = location.href;
   const box = parseTemplates(html + heard.flatMap(([at, of, late]) => (at > asked && of === here ? late : [])).join(""));
+  const moved = [...(box.content.children as HTMLCollectionOf<HTMLTemplateElement>)].find((part) => part.dataset.address)?.dataset.address;
+  if (moved && !nav) {
+    page.leaving = true;
+    location.href = moved;
+    return;
+  }
+  // The address changes first, so a script that starts with the new content reads the new one.
+  if (moved) for (const done of Object.values(nav!.navigate(moved, { info: "shown" }))) done.catch(() => {});
   guesses.off(html);
   const focus = doc.activeElement as HTMLElement | null;
   let to: string | undefined;
@@ -300,8 +308,8 @@ export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
     if (outdated(answer)) {
       if (answer.ok) {
         const box = parseTemplates(await answer.text());
-        const to = box.content.querySelector<HTMLTemplateElement>("template[data-location]")?.dataset.location;
-        return await leave(to ?? location.href);
+        const to = box.content.querySelector<HTMLTemplateElement>("template[data-location],template[data-address]")?.dataset;
+        return await leave(to?.location ?? to?.address ?? location.href);
       }
       form.inert = false;
       form.dataset.native = "";

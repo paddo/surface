@@ -18,6 +18,8 @@ A draft posts when a field is left. Add `data-eager` to post in each pause in th
 
 When a new release is out, a form that is half filled keeps what was typed while the page moves to it. A password, a card number, a file and anything inside `data-private` are left out.
 
+A form that ends on another page can answer with that page. `ask.answer().region("main", &page).address("/orders/7").send()` draws it and gives the browser its address, with no second request. The focus goes to the first element with `autofocus`. The address still needs a handler of its own, for a reload and for a browser with no script.
+
 ## Files
 
 A form with a file field needs `enctype="multipart/form-data"` and the `upload` module. `<Sent />` in it shows how much has gone. `data-most` on the field is the most bytes one file may be, and is only there to save someone a wait: the handler decides.

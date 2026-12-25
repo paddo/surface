@@ -86,6 +86,7 @@ Links and forms work with no script. Keep it that way: write the form and its ha
 - `ask.show(document).part("main", …).late("totals", …).send().await` sends the page at once and a slow part of it after, in the same response. `<Late id="totals" from="…">` holds its place.
 - `ask.refuse(…)` takes the same and says that a form was wrong. Pass back what the person typed.
 - `ask.answer().toast("Saved")` adds a notice, and `.open("id")` opens a dialog.
+- `.region("main", &page).address("/orders/7")` answers a form with the page it leads to, so the browser asks for nothing more.
 - Check what a form sends in its handler, even where the view already limits it.
 
 ## Before finishing

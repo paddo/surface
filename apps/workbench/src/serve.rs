@@ -139,10 +139,13 @@ impl App {
             all.into_iter().filter(|s| [&s.name, &s.about, &s.team].iter().any(|x| x.to_lowercase().contains(&q))).collect();
         ask.view("services", &ServicesPage { query: query.into(), open: here.id.clone(), count: services.len() as u32, services, here })
     }
-    fn findings(&self, ask: &Ask, open: &str) -> Response {
+    fn finding(&self, ask: &Ask, open: &str) -> View {
         let findings = self.findings.lock().unwrap().clone();
         let here = findings.iter().find(|f| f.id == open).cloned().unwrap_or_default();
-        self.page(ask, "/findings", "Findings", ask.view("findings", &FindingsPage { open: here.id.clone(), findings, here }))
+        ask.view("findings", &FindingsPage { open: here.id.clone(), findings, here })
+    }
+    fn findings(&self, ask: &Ask, open: &str) -> Response {
+        self.page(ask, "/findings", "Findings", self.finding(ask, open))
     }
     fn client(&self, ask: &Ask, draft: &Client) -> View {
         ask.view(
@@ -346,15 +349,20 @@ async fn act(State(a): S, Path((id, act)): Path<(String, String)>, ask: Ask) -> 
 }
 
 async fn done(State(a): S, Path(id): Path<String>, ask: Ask) -> Response {
-    let to = {
+    let next = {
         let mut all = a.findings.lock().unwrap();
         let at = all.iter().position(|f| f.id == id);
         if let Some(i) = at {
             all.remove(i);
         }
-        at.and_then(|i| all.get(i).or(all.last())).map_or("/findings".into(), |f| format!("/findings/{}", f.id))
+        at.and_then(|i| all.get(i).or(all.last())).map_or(String::new(), |f| f.id.clone())
     };
-    if ask.patch { ask.answer().toast("Off your list").redirect(&to).send() } else { Redirect::to(&to).into_response() }
+    let to = if next.is_empty() { "/findings".into() } else { format!("/findings/{next}") };
+    if !ask.patch {
+        return Redirect::to(&to).into_response();
+    }
+    let answer = ask.answer().region("sidebar", &a.sidebar(&ask, "/findings")).region("main", &a.finding(&ask, &next));
+    answer.address(&to).toast("Off your list").send()
 }
 async fn look(ask: Ask, b: Bytes) -> Response {
     let mut r = Redirect::to(&from(&ask)).into_response();

@@ -909,6 +909,34 @@ def overlays(app):
         "wide-role" not in pg.url and shown("[data-toasts]") and "Off your list" in pg.inner_text("[data-toasts]"),
         pg.url,
     )
+    pg.goto("/findings")
+    wait()
+    pg.locator('main a[href^="/findings/"]').first.click()
+    wait(400)
+    before = pg.url
+    sent = []
+
+    def patched(r):
+        return sent.append(r.method) if "_format=patch" in r.url else None
+
+    pg.on("request", patched)
+    pg.click("text=Mark as fixed")
+    wait(600)
+    pg.remove_listener("request", patched)
+    title = pg.inner_text("article h2")
+    check(
+        "an answer can hold the page at its next address, so nothing more is asked for",
+        sent == ["POST"] and pg.url != before and pg.get_attribute('main a[aria-current="true"]', "href") == pg.url.removeprefix(app.url()),
+        (sent, before, pg.url),
+    )
+    check(
+        "and the focus goes where the new page wants it",
+        pg.evaluate("document.activeElement.textContent") == title,
+        pg.evaluate("document.activeElement.outerHTML.slice(0, 200)"),
+    )
+    pg.go_back()
+    wait(500)
+    check("and going back asks for the address before it", pg.url == before, pg.url)
     pg.goto("/services")
     wait()
     button("orders").click()

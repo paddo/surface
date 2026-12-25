@@ -33,6 +33,7 @@ An answer is HTML: a row of `<template>` elements, applied in order. `surface-ki
 | `data-toast` | Shows a notice |
 | `data-open="id"` | Opens a dialog |
 | `data-location="/path"` | Goes to an address |
+| `data-address="/path"` | Gives the page this address, which the answer already holds the page of |
 | `data-by="key"` | Names the attempt this came from, so its guess is taken off |
 | `data-follow="/path"` | Starts keeping the page up to date from that address |
 

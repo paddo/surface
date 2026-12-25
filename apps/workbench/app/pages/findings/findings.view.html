@@ -11,7 +11,7 @@
     <article class="detail" if="open != ''" data-key="{here.id}">
       <a class="back" href="/findings"><Icon name="arrow-right" /> All findings</a>
       <header class="grid gap-2">
-        <h2 class="title">{here.title}</h2>
+        <h2 class="title" tabindex="-1" autofocus>{here.title}</h2>
         <p class="calm">Found in {here.service} on <time value="{here.found}" show="date" /></p>
       </header>
       <p each="p in here.body">{p}</p>

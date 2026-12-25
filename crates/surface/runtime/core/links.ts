@@ -12,6 +12,7 @@ if (touch) idle(() => void (doc.querySelector("[data-guess]") ? import("@surface
 
 nav?.addEventListener("navigate", (event) => {
   if (page.leaving || event.navigationType === "reload" || !event.canIntercept || event.hashChange || event.downloadRequest !== null || event.formData || event.sourceElement?.closest("a[data-native]")) return;
+  if (event.info === "shown") return event.intercept();
   if (page.guard(event)) return;
   const { url } = event.destination;
   const quiet = event.info === "quiet";

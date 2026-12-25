@@ -153,6 +153,10 @@ impl Patch<'_> {
         self.plain = false;
         self.add("location", path, "")
     }
+    pub fn address(mut self, path: &str) -> Self {
+        self.plain = false;
+        self.add("address", path, "")
+    }
     pub fn open(mut self, id: &str) -> Self {
         self.plain = false;
         self.add("open", id, "")
