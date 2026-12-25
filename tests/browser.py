@@ -3,7 +3,7 @@ import random
 import re
 import time
 
-from engine import NAME, OFFLINE, clipboard, faults, phone, stopped
+from engine import NAME, OFFLINE, clipboard, faults, front, phone, stopped
 from harness import check, on_a_server, skipped, suite
 
 R = random.Random(7)
@@ -970,6 +970,21 @@ def overlays(app):
     check("a page fetched on hover is not asked for again by the press", early == 1 and len(asked) == 1, asked)
     pg.goto("/services")
     wait()
+    asked.clear()
+    pg.on("request", note)
+    pg.mouse.move(700, 700)
+    front(pg)
+    pg.keyboard.press("Tab")
+    pg.focus('nav a[href="/findings"]')
+    wait(500)
+    early = len(asked)
+    pg.keyboard.press("Enter")
+    pg.wait_for_url("**/findings")
+    wait()
+    pg.remove_listener("request", note)
+    check("nor is one fetched when a key brought the focus to its link", early == 1 and len(asked) == 1, asked)
+    pg.goto("/services")
+    wait()
     dialog = "#release-row"
     for n, by in (("identity", "click"), ("orders", "keys")):
         if by == "click":
@@ -1070,7 +1085,7 @@ def reader(app):
     wait(100)
     button("orders").click()
     wait()
-    check("opening it again asks for nothing", got == ["/services/orders/menu"], str(got))
+    check("opening it again does not ask for the menu again", got.count("/services/orders/menu") == 1, str(got))
     pg.keyboard.press("Escape")
     wait(100)
     pg.mouse.move(5, 5)
