@@ -8,12 +8,12 @@ mod patch;
 mod shown;
 
 pub(crate) use assets::files;
+pub(crate) use {ask::settled, document::seal, news::News, patch::print};
 pub use {
     ask::{Ask, defer},
     document::Document,
     patch::{At, Patch},
 };
-pub(crate) use {document::seal, news::News, patch::print};
 
 use crate::{
     Config, Page, Places, Settings, ViewModel,
@@ -396,7 +396,17 @@ pub(crate) mod tests {
             config,
             &Places::new("."),
             Settings::new(".").hosts(["app.test"]),
-            Now::new(Release { id: "r".into(), ..Default::default() }, vec![], vec![], BTreeMap::new()),
+            Now::new(
+                Release {
+                    id: "r".into(),
+                    files: ["core.js", "app.css"].map(|n| (n.into(), n.into())).into(),
+                    imports: [(crate::late::MODULE.into(), "/assets/arrivals.js".into())].into(),
+                    ..Default::default()
+                },
+                vec![],
+                vec![],
+                BTreeMap::new(),
+            ),
             None,
             Window::DEV,
         )

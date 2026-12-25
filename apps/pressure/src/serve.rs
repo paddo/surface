@@ -86,6 +86,7 @@ impl App {
             link("/table", "Table", Icon::Rows3),
             link("/stock", "Stock", Icon::Cup),
             link("/ledger", "Ledger", Icon::ScrollText),
+            link("/close", "Close of day", Icon::ScrollText),
             link("/sheet", "Sheet", Icon::Rows3),
             link("/sale/mug", "Sale", Icon::Cup),
         ];
@@ -671,6 +672,9 @@ pub fn routes(_: Surface) -> Router {
         .route("/ledger", get(crate::ledger::page))
         .route("/ledger/more", get(crate::ledger::more))
         .route("/ledger/totals", get(crate::ledger::totals))
+        .route("/close", get(crate::close::page))
+        .route("/close/count", get(crate::close::count))
+        .route("/close/notes", get(crate::close::notes))
         .route("/stock", get(crate::stock::page))
         .route("/stock/{id}/{act}", post(crate::stock::change))
         .route("/yours", get(yours).post(set_bag))

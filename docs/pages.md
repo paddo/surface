@@ -6,6 +6,24 @@ Slow parts, long lists, shared pages, light and dark, letters and themes.
 
 `<Late id="totals" from="/ledger/totals" label="Totals">` holds the place of something that takes longer than the rest of the page. The page arrives without waiting for it. If it fails, it says so and offers another try. Put the shape of what is coming inside it, so nothing moves when it arrives.
 
+A handler can send the part in the same response as the page. It gives `late` the `id` and a future:
+
+```rust
+let later = ask.clone();
+ask.show(Document::titled("Ledger"))
+    .part("main", async || Ok(ask.draw(&ledger)))
+    .late("totals", async move { Ok(later.draw(&totals().await?)) })
+    .send()
+    .await
+```
+
+- The page is sent first, with what `<Late>` holds in place of the part. Each part follows when its future finishes.
+- The future starts once the page has been sent. It owns what it uses, so give it a clone of `ask`. It is dropped if the reader goes away.
+- What it draws is an element with the same `id`, as in the answer from `from`.
+- An error, a panic or more than 30 seconds shows the message and the button that `<Late>` has, and the other parts still come. The status is 200 by then, and a part cannot set a cookie.
+- `from` is still needed. The button asks it, and so does a page opened from a link inside the app or drawn with `shared: true`, where the future is never started.
+- If `surface.json` lists its own `wanted` modules, add `arrivals` to them.
+
 The address in `from` has to be whole. A value printed inside an address is encoded as one piece of it, so `from="/totals{query}"` does not work and `from="{totals}"` does.
 
 ## Long lists

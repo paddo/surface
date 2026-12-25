@@ -55,7 +55,7 @@ export const mount = (el: HTMLElement) => {
       if (url === want) el.dataset.state = "failed";
     }
   };
-  void go();
+  if (!el.dataset.state) void go();
   el.addEventListener("click", (event) => {
     if (!(event.target as Element).closest("[data-again]")) return;
     event.preventDefault();

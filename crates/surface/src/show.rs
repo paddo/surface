@@ -2,9 +2,13 @@ use crate::{
     changes::{Cursor, hash},
     held::Drawn,
     http::{Ask, Document, print},
+    late::Late,
     reads::{Used, anew, clock, code, noted},
 };
-use axum::{http::StatusCode, response::Response};
+use axum::{
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
 use futures_util::future::try_join_all;
 use std::{
     collections::HashMap,
@@ -46,6 +50,7 @@ pub struct Show<'a, E> {
     document: Document,
     parts: Vec<Part<'a, E>>,
     frames: Vec<Frame<'a>>,
+    late: Vec<Late>,
     refused: bool,
 }
 
@@ -101,7 +106,7 @@ enum Made {
 
 impl Ask {
     pub fn show<E>(&self, document: Document) -> Show<'_, E> {
-        Show { ask: self, document, parts: vec![], frames: vec![], refused: false }
+        Show { ask: self, document, parts: vec![], frames: vec![], late: vec![], refused: false }
     }
 }
 impl<'a, E: Send + 'a> Show<'a, E> {
@@ -150,6 +155,13 @@ impl<'a, E: Send + 'a> Show<'a, E> {
         });
         self
     }
+    pub fn late(mut self, id: impl Into<String>, draw: impl Future<Output = Result<View, E>> + Send + 'static) -> Self
+    where
+        E: IntoResponse,
+    {
+        self.late.push(Late::new(id.into(), draw));
+        self
+    }
     pub fn shared(mut self) -> Self {
         if let Some(p) = self.parts.last_mut() {
             p.shared = true;
@@ -167,7 +179,7 @@ impl<'a, E: Send + 'a> Show<'a, E> {
     }
 
     pub async fn send(self) -> Result<Response, E> {
-        let Show { ask, mut document, parts, frames, refused } = self;
+        let Show { ask, mut document, parts, frames, late, refused } = self;
         if refused {
             document.shared = false;
         }
@@ -244,6 +256,7 @@ impl<'a, E: Send + 'a> Show<'a, E> {
                 regions.iter().map(|(_, id, v)| (*id, &**v)),
                 &out.iter().map(|o| &*o.2).filter(|h| !h.is_empty()).collect::<Vec<_>>().join(","),
                 document,
+                late,
             )
         };
         if refused {

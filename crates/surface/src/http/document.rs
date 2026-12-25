@@ -1,13 +1,21 @@
 use super::{Ask, Format, OWN, Patch, SHARED, escape, guard::local_path, loader, patch::print, said, vary};
-use crate::{held::Drawn, live};
+use crate::{
+    held::Drawn,
+    late::{self, Coming, Late},
+    live,
+};
 use axum::{
-    http::{StatusCode, header},
+    body::Body,
+    http::{HeaderName, HeaderValue, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
 };
 use base64::Engine;
 use sha2::Digest;
 use std::{borrow::Cow, sync::Arc};
 use surface_view::View;
+
+const START: &str = "import(\"@surface/core\")";
+const END: &str = "</body></html>";
 
 #[derive(Default, Clone, Debug)]
 pub struct Document {
@@ -99,13 +107,14 @@ impl Ask {
             return regions.iter().fold(answer, Patch::drawn).send();
         }
         let drawn: Vec<_> = regions.iter().map(|(id, v)| (*id, Drawn::new(v.as_str()))).collect();
-        self.whole(drawn.iter().map(|(id, d)| (*id, d)), "", d)
+        self.whole(drawn.iter().map(|(id, d)| (*id, d)), "", d, vec![])
     }
     pub(crate) fn whole<'r>(
         &self,
         regions: impl Iterator<Item = (&'r str, &'r Drawn<'r>)> + Clone,
         inside: &str,
         mut d: Document,
+        late: Vec<Late>,
     ) -> Response {
         let held: Vec<String> = if d.shared {
             vec![]
@@ -132,7 +141,7 @@ impl Ask {
         if let Some(shown) = &self.surface.0.shown {
             shown.remember(self.address(), &d.body)
         }
-        self.document(d)
+        self.written(d, late)
     }
     pub(crate) fn fingerprint(&self, id: &str, v: &Drawn<'_>, had: Option<&str>) -> Option<(String, Option<Arc<str>>)> {
         let receipt = self.receipts.lock().unwrap().get(id).cloned().unwrap_or_default();
@@ -158,6 +167,9 @@ impl Ask {
     }
 
     pub fn document(&self, d: Document) -> Response {
+        self.written(d, vec![])
+    }
+    fn written(&self, mut d: Document, late: Vec<Late>) -> Response {
         let (now, inner) = (&self.now, &self.surface.0);
         let file = |n: &str| format!("/assets/{}", now.release.files[n]);
         let mut attrs = format!(" lang=\"{}\" data-build=\"{}\"", escape(&inner.config.reader.language), now.release.id);
@@ -209,20 +221,30 @@ impl Ask {
             head += &format!("<script type=\"application/ld+json\">{}</script>", a.to_string().replace('<', "\\u003c"))
         }
         head += &d.head;
+        let core = file(&format!("{}.js", loader(kind)));
+        let coming = self.coming(&mut d, late);
+        let (first_hash, core) = if coming.is_empty() {
+            (first_hash, format!("<script type=\"module\" src=\"{core}\"></script>"))
+        } else {
+            // WebKit holds an async or module script until the page has ended, and runs a plain one that imports at once.
+            d.body += &format!("<script>{START}</script><!---->");
+            (format!("{first_hash} 'sha256-{}'", seal(START)), format!("<link rel=\"modulepreload\" href=\"{core}\">"))
+        };
         let frame = inner.frame.as_ref().filter(|_| !d.allow_embedding).map(|f| f(self)).unwrap_or_default();
         head += &frame.head;
         let html = format!(
-            "<!doctype html><html{attrs}><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{}</title>{first}{face}<link rel=\"stylesheet\" href=\"{}\"{}>{}<script type=\"importmap\">{}</script>{extra}<script type=\"module\" src=\"{}\"></script></head><body>{}{}</body></html>",
+            "<!doctype html><html{attrs}><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{}</title>{first}{face}<link rel=\"stylesheet\" href=\"{}\"{}>{}<script type=\"importmap\">{}</script>{extra}{core}</head><body>{}{}",
             escape(&d.title),
             d.sheet.as_deref().map_or_else(|| Cow::Owned(file("app.css")), escape),
             if d.sheet.is_none() { " data-sheet" } else { "" },
             head,
             map,
-            file(&format!("{}.js", loader(kind))),
             frame.body,
             d.body
         );
-        (
+        let streams = !coming.is_empty();
+        let body = if streams { late::stream(self, html, coming, END) } else { Body::from(html + END) };
+        let mut r = (
             [
                 (header::CONTENT_TYPE, "text/html; charset=utf-8"),
                 (header::CACHE_CONTROL, if d.shared && inner.news.is_none() { SHARED } else { OWN }),
@@ -240,9 +262,26 @@ impl Ask {
                     ),
                 ),
             ],
-            html,
+            body,
         )
-            .into_response()
+            .into_response();
+        if streams {
+            r.headers_mut().insert(HeaderName::from_static("x-accel-buffering"), HeaderValue::from_static("no"));
+        }
+        r
+    }
+    fn coming(&self, d: &mut Document, late: Vec<Late>) -> Vec<Coming> {
+        if late.is_empty() || d.shared {
+            return vec![];
+        }
+        if !self.now.release.imports.contains_key(late::MODULE) {
+            eprintln!(
+                "{} has late parts, and nothing in the browser takes them in: add `arrivals` to the modules in surface.json",
+                self.path
+            );
+            return vec![];
+        }
+        late::place(self, &mut d.body, late)
     }
 }
 

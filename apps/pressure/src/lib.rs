@@ -1,3 +1,4 @@
+mod close;
 mod ledger;
 mod models;
 mod people;
@@ -32,6 +33,9 @@ pub fn app() -> App {
             page::<Entry>("entry"),
             page::<Next>("next"),
             page::<Totals>("totals"),
+            page::<ClosePage>("close"),
+            page::<Count>("count"),
+            page::<Notes>("notes"),
             page::<StockPage>("stock"),
             page::<Goods>("goods"),
             page::<Goods>("picked"),

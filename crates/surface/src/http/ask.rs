@@ -63,7 +63,7 @@ pub fn defer(answer: impl FnOnce(&Ask) -> Response + Send + 'static) -> Response
     r
 }
 
-pub(super) fn settled(mut a: Response, ask: &Ask) -> Response {
+pub(crate) fn settled(mut a: Response, ask: &Ask) -> Response {
     while let Some(Later(l)) = a.extensions_mut().remove() {
         if let Some(answer) = l.lock().unwrap().take() {
             a = answer(ask)

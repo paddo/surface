@@ -56,8 +56,10 @@ impl Default for Modules {
     }
 }
 pub(crate) const ALWAYS: [&str; 6] = ["links", "forms", "shortcuts", "commands", "zone", "ahead"];
-pub(crate) const WANTED: [&str; 14] =
-    ["patch", "keep", "live", "unsaved", "filter", "refresh", "overlay", "later", "draft", "guess", "stream", "fill", "follow", "upload"];
+pub(crate) const WANTED: [&str; 15] = [
+    "patch", "keep", "live", "unsaved", "filter", "refresh", "overlay", "later", "draft", "guess", "stream", "fill", "arrivals", "follow",
+    "upload",
+];
 #[derive(Deserialize, Serialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct ReaderConfig {

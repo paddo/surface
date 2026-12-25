@@ -1,5 +1,6 @@
 import random
 import re
+import signal
 import time
 from urllib.parse import urlencode
 
@@ -687,6 +688,107 @@ def ledger(d):
     check("and one to the slow part", "1,000,000 entries" in q.inner_text("#totals"))
 
 
+COMING = "()=>[...document.querySelectorAll('[data-state=coming]')].map(x=>x.id)"
+STAND = "()=>!document.querySelector('[data-state=coming]')&&document.readyState!=='loading'"
+
+
+def close(d):
+    q = d.person()
+    asked = []
+    q.on("request", lambda r: asked.append(r.url))
+
+    def own():
+        return [u for u in asked if any(p in u for p in ("/ledger/totals", "/close/"))]
+
+    def opened(path="/close"):
+        asked.clear()
+        q.goto(path, wait_until="commit")
+        q.wait_for_selector("#notes[data-state=coming]")
+
+    def more(name):
+        return q.click(f"ui-number-field:has([name={name}]) [data-part=more]")
+
+    q.add_init_script(
+        "window.came=[];const see=()=>{for(const id of ['totals','count','notes'])if(!came.includes(id)&&document.getElementById(id)&&document.getElementById(id).dataset.state!=='coming')came.push(id);requestAnimationFrame(see)};see()"
+    )
+    opened()
+    more("tills")
+    q.wait_for_function("()=>document.querySelector('[name=tills]').value==='3'")
+    state, coming = q.evaluate("document.readyState"), q.evaluate(COMING)
+    check("a page is shown and can be used while its slow parts are under way", state == "loading" and "notes" in coming, (state, coming))
+    q.wait_for_selector("#count [name=notes]")
+    more("notes")
+    q.wait_for_function("()=>document.querySelector('[name=notes]').value==='41'")
+    check("a control in a part works before the page has ended", q.evaluate("document.readyState") == "loading")
+    q.wait_for_function(STAND)
+    check("parts show in the order they finish", q.evaluate("came") == ["count", "totals", "notes"], q.evaluate("came"))
+    check("and come with the page, not after it", own() == [], own())
+    check("what is in a part is text", "was <b>short</b> & recounted.</template>" in q.inner_text("#notes"), q.inner_text("#notes"))
+    q.evaluate("()=>import('@surface/patch').then(m=>m.refresh(true))")
+    q.wait_for_timeout(300)
+    check(
+        "drawing the page again leaves its parts as they are",
+        "1,000,000 entries" in q.inner_text("#totals") and q.input_value("[name=notes]") == "41" and own() == [],
+        (q.inner_text("main"), own()),
+    )
+    q.click('nav a[href="/desk"]')
+    q.wait_for_selector(".desk_cells")
+    q.click('nav a[href="/close"]')
+    q.wait_for_function(
+        "()=>document.querySelector('#notes p')&&document.querySelector('#count input')&&document.querySelector('#totals small')"
+    )
+    check("a page that is opened from another asks for each part", len(own()) == 3, own())
+
+    opened()
+    q.evaluate("()=>import('@surface/patch').then(m=>m.refresh(true))")
+    middle = q.evaluate("document.readyState")
+    q.wait_for_function(STAND)
+    check(
+        "a page drawn again while its parts are under way still takes them in",
+        middle == "loading" and "recounted" in q.inner_text("#notes") and "1,000,000 entries" in q.inner_text("#totals") and own() == [],
+        (middle, q.inner_text("main"), own()),
+    )
+    opened("/close?after=900")
+    q.click('nav a[href="/desk"]')
+    q.wait_for_selector(".desk_cells")
+    q.wait_for_timeout(1200)
+    check(
+        "parts that come after someone has left show nowhere", q.locator("#notes,#count,#totals").count() == 0 and q.url.endswith("/desk")
+    )
+
+    d.chaos(refuse=1)
+    opened()
+    q.wait_for_function(STAND)
+    check(
+        "a part that fails says so and offers another try, and the others still come",
+        all(q.locator(f"#{n}[data-state=failed] .late_failed").is_visible() for n in ("totals", "count"))
+        and "recounted" in q.inner_text("#notes")
+        and own() == [],
+        (q.inner_text("main"), own()),
+    )
+    d.chaos()
+    q.click("#count [data-again]")
+    q.wait_for_selector("#count [name=notes]")
+    check("pressing again asks for that part alone", len(own()) == 1 and "/close/count" in own()[0], own())
+
+    q.clock.install()
+    opened("/close?after=5000")
+    q.wait_for_timeout(300)
+    d.server.stop(signal.SIGKILL)
+    q.clock.fast_forward(60_000)
+    q.wait_for_selector("#notes[data-state=failed]")
+    check("a page that is cut off offers another try for what did not come", q.locator("#notes .late_failed").is_visible())
+    d.server.start()
+    if NAME == "chrome":
+        q = d.page(java_script_enabled=False)
+        q.goto("/close")
+        check(
+            "with no script a browser that knows the markup shows every part",
+            "recounted" in q.inner_text("#notes") and "1,000,000 entries" in q.inner_text("#totals"),
+            q.inner_text("main"),
+        )
+
+
 def dates(d):
     q = d.person()
     wait = q.wait_for_timeout
@@ -774,6 +876,7 @@ def dates(d):
 
 SECTIONS = {
     "ledger": ledger,
+    "close": close,
     "dates": dates,
     "board": board,
     "crowd": crowd,

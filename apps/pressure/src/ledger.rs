@@ -1,13 +1,16 @@
 use crate::{
     models::*,
-    serve::{S, aud},
+    serve::{App, S, aud},
 };
 use axum::{
     extract::State,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use std::{sync::LazyLock, time::Duration};
+use std::{
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
 use surface::view::{Moment, View, reader::Reader};
 use surface::{Ask, At};
 
@@ -33,7 +36,7 @@ fn when(id: u32) -> i64 {
     *LAST - i64::from(ALL - id) * APART
 }
 
-struct Want {
+pub struct Want {
     from: String,
     to: String,
     kinds: Vec<usize>,
@@ -42,7 +45,7 @@ struct Want {
     oldest: u32,
 }
 impl Want {
-    fn new(ask: &Ask) -> Want {
+    pub fn new(ask: &Ask) -> Want {
         let (from, to) = (ask.query("from").to_string(), ask.query("to").to_string());
         let kinds = form_urlencoded::parse(ask.address().split_once('?').map_or("", |x| x.1).as_bytes())
             .filter(|x| x.0 == "kind")
@@ -173,15 +176,14 @@ pub async fn more(State(a): S, ask: Ask) -> Response {
         .send()
 }
 
-pub async fn totals(State(a): S, ask: Ask) -> Response {
-    let w = Want::new(&ask);
+pub async fn sums(a: Arc<App>, ask: Ask, w: Want) -> Result<View, StatusCode> {
     let (wait, no) = {
         let mut world = a.world();
         (world.delay.max(700), world.refuses())
     };
     tokio::time::sleep(Duration::from_millis(wait.into())).await;
     if no {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
     let sums = tokio::task::spawn_blocking(move || {
         w.below(ALL).fold([(0u32, 0i64); 4], |mut s, l| {
@@ -192,7 +194,7 @@ pub async fn totals(State(a): S, ask: Ask) -> Response {
     })
     .await
     .unwrap_or_default();
-    let view = ask.view(
+    Ok(ask.view(
         "totals",
         &Totals {
             count: sums.iter().map(|s| s.0).sum(),
@@ -204,6 +206,9 @@ pub async fn totals(State(a): S, ask: Ask) -> Response {
                 .map(|(i, s)| Sum { kind: KINDS[i].1.into(), count: s.0, sum: aud(s.1) })
                 .collect(),
         },
-    );
-    if ask.patch { ask.answer().region("totals", &view).send() } else { a.page(&ask, "/ledger", "Totals", view) }
+    ))
+}
+pub async fn totals(State(a): S, ask: Ask) -> Result<Response, StatusCode> {
+    let view = sums(a.clone(), ask.clone(), Want::new(&ask)).await?;
+    Ok(if ask.patch { ask.answer().region("totals", &view).send() } else { a.page(&ask, "/ledger", "Totals", view) })
 }

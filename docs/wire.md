@@ -46,6 +46,25 @@ A region may also have these:
 
 Inside a region with `data-was`, an empty element with `data-same` stands for one that has not changed. It has the `id` or `data-key` of the element it stands for.
 
+## A page with late parts
+
+A part given to `Show::late` comes in the same response as its page, in the markup of [declarative partial updates](https://developer.chrome.com/docs/web-platform/declarative-partial-updates):
+
+```html
+<?start name="part-0"><section id="totals" data-from="/totals" data-state="coming">…</section><?end>
+…
+<div data-island="@surface/arrivals" data-parts="totals" hidden></div>
+<script>import("@surface/core")</script><!---->
+<template for="part-0"><section id="totals" data-own="/totals">…</section></template><!---->
+</body></html>
+```
+
+- Each `<template for>` is a child of `<body>`, because a template there can reach the whole page. The empty comment after it tells the scripts that the part is whole.
+- A browser with `<template for>` puts the part in its place as it reads it. In any other, `arrivals.ts` applies the template as a patch to the element with that `id`. It does the same for a part whose place was drawn again before it came.
+- `data-state` is `coming` until the part is there and `failed` if it did not come. `data-own` is the address the part stands for, so drawing the page again leaves it as it is.
+- The policy allows the inline script by its hash. A module script would wait for the last part.
+- The page is sent with `x-accel-buffering: no`, and compression is flushed after each part.
+
 ## A drawing
 
 A drawing is written as a fingerprint. For a part of a page made with `ask.show`, a receipt follows it: what the part was given, when it was read, when it stops being right, whether that depends on hearing of changes, and the topics it read. The pieces have `~` between them. The server checks a receipt against the changes it has heard of. A receipt gives nobody access to anything, because the handler runs as it would for any request.

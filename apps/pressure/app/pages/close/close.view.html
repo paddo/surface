@@ -1,0 +1,9 @@
+<Page name="close">
+  <Page.Header><Page.Title>Close of day</Page.Title> <You name="{me}" /></Page.Header>
+  <Page.Body>
+    <div class="p-4"><NumberField name="tills" value="2" min="0" max="9" label="Tills open" /></div>
+    <Late id="totals" from="/ledger/totals" label="Totals"><Sums><Sums.Item label="Sale" /></Sums></Late>
+    <Late id="count" from="{count}" label="Cash counted" />
+    <Late id="notes" from="{notes}" label="Notes" />
+  </Page.Body>
+</Page>

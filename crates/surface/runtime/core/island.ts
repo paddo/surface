@@ -1,4 +1,4 @@
-import { served } from "@surface/core";
+import { seen, served } from "@surface/core";
 
 type Parts = Record<string, any>;
 type Acts = Record<string, (event: any) => void>;
@@ -9,6 +9,11 @@ export const island = (name: string, start: (host: HTMLElement, parts: Parts, si
     class extends HTMLElement {
       #life?: AbortController;
       connectedCallback() {
+        // The parser connects an element before it has read what is inside.
+        if (document.readyState !== "loading" || seen.has(this)) this.#start();
+        else document.addEventListener("surface:shown", () => this.isConnected && !this.#life && this.#start(), { once: true });
+      }
+      #start() {
         if (!served.has(this)) served.set(this, this.cloneNode(true) as Element);
         const { signal } = (this.#life = new AbortController());
         const owns = (el: Element | null) => el?.closest("[data-island]") === this || el?.closest(name) === this;
@@ -37,6 +42,7 @@ export const island = (name: string, start: (host: HTMLElement, parts: Parts, si
       connectedMoveCallback() {}
       disconnectedCallback() {
         this.#life?.abort();
+        this.#life = undefined;
       }
     },
   );

@@ -75,7 +75,7 @@ on(
 );
 
 export const idle = (fn: () => void) => void (self.requestIdleCallback ?? setTimeout)(fn);
-const seen = new WeakSet<Element>();
+export const seen = new WeakSet<Element>();
 const observer = new IntersectionObserver((entries) => {
   for (const { target: el, isIntersecting } of entries)
     if (isIntersecting) {

@@ -29,6 +29,9 @@ model! {
     pub struct Next { pub after: String, pub href: String, pub from: String }
     pub struct Sum { pub kind: String, pub count: u32, pub sum: Money }
     pub struct Totals { pub count: u32, pub sums: Vec<Sum>, pub all: Money }
+    pub struct ClosePage { pub me: String, pub count: String, pub notes: String }
+    pub struct Count { pub notes: u32 }
+    pub struct Notes { pub notes: Vec<String> }
     pub struct SheetLine { pub id: String, pub label: String }
     pub struct Sheet { pub picked: String, pub lines: Vec<SheetLine> }
     pub struct SheetPage { pub me: String, pub sheet: Sheet }
