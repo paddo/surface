@@ -132,7 +132,8 @@ export const apply = (html: string, asked = Infinity) => {
   }
   guesses.on();
   scan();
-  if (doc.activeElement === doc.body && focus?.isConnected) focus.focus();
+  if (moved) land();
+  else if (doc.activeElement === doc.body && focus?.isConnected) focus.focus();
   doc.dispatchEvent(new Event("surface:shown"));
   if (match.lost) {
     match.lost = false;
@@ -217,6 +218,8 @@ const show = async (answer: Response, turn: boolean, asked: number, whole = fals
   return answer.status;
 };
 
+// Firefox leaves the focus on nothing after a move whose page took the focused element away.
+const land = () => doc.querySelector<HTMLElement>("[autofocus]")?.focus({ preventScroll: true });
 const keepFocus = (el: HTMLElement) => {
   const at = doc.activeElement as HTMLElement;
   if (!el.contains(at)) return;
@@ -238,6 +241,7 @@ export const visit = async (url: string, signal: AbortSignal, quiet: boolean, ov
   if (outdated(answer) || answer.status === 401 || (answer.headers.get("surface-kind") ?? "") !== (doc.documentElement.dataset.kind ?? "")) return leave(url);
   const status = await show(answer, !quiet, asked, false, signal);
   if (status) tag = answer.headers.get("etag");
+  if (status && !quiet) land();
   return status;
 };
 export const refresh = async (whole = false) => {
