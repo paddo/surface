@@ -14,5 +14,13 @@
   },
   "budgets": { "core.js": 2100, "app.css": 8400, "view_css": 1900 },
   "styles": ["/brand/", "/theme/"],
+  "policy": {
+    "scripts": ["https://widgets.example"],
+    "images": ["https://*.tiles.example", "blob:"],
+    "connections": ["https://*.tiles.example"],
+    "frames": ["https://widgets.example"],
+    "workers": ["blob:"],
+    "trusted_types": ["default"]
+  },
   "accepts": []
 }

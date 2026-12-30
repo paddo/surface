@@ -382,6 +382,38 @@ def policy(app):
   )
 
 
+def sources(app):
+  widget = "https://widgets.example/widget.js"
+  pg = app.watched()
+  pg.route("https://widgets.example/**", lambda r: r.fulfill(content_type="text/javascript", body="window.widget=1"))
+  pg.route(
+    "https://*.tiles.example/**",
+    lambda r: r.fulfill(content_type="application/json", body="{}", headers={"access-control-allow-origin": "*"}),
+  )
+  pg.goto("/client")
+  tried = """async(widget)=>{const o={};
+      const load=(src)=>new Promise(done=>{const s=document.createElement('script');s.onload=()=>done('ran');s.onerror=()=>done('refused');s.src=src;document.head.append(s)}).catch(e=>e.name);
+      const get=(url)=>fetch(url).then(()=>'came',()=>'refused');
+      const work=()=>new Promise((done)=>{const w=new Worker(URL.createObjectURL(new Blob(['postMessage(1)'])));w.onmessage=()=>done('ran');w.onerror=()=>done('refused')}).catch(e=>e.name);
+      o.before=[await load(widget),await work()];
+      trustedTypes.createPolicy('default',{createScriptURL:u=>u===widget||u.startsWith('blob:')?u:null});
+      o.after=[await load(widget),await work()];
+      o.other=await load('https://widgets.example/other.js');
+      try{document.createElement('p').innerHTML='<b>';o.html='set'}catch(e){o.html=e.name}
+      o.tiles=await get('https://a.tiles.example/1.json');o.elsewhere=await get('https://else.example/1.json');return o}"""
+  r = pg.evaluate(tried, widget)
+  check(
+    "a script and a worker from a listed source start once the app's own policy lets them",
+    r["before"] == ["TypeError", "TypeError"] and r["after"] == ["ran", "ran"],
+    str(r),
+  )
+  check(
+    "and nothing else is let in with them",
+    r["other"] == r["html"] == "TypeError" and r["tiles"] == "came" and r["elsewhere"] == "refused",
+    str(r),
+  )
+
+
 def languages(app):
   pg = app.watched()
   said = json.loads((ROOT / "crates/surface-view/tests/intl.json").read_text())
@@ -1428,6 +1460,7 @@ SECTIONS = {
   "reader": reader,
   "shop": shop,
   "policy": policy,
+  "sources": sources,
   "languages": languages,
   "shell": shell,
   "shell-look": shell_look,

@@ -3,6 +3,7 @@ use crate::{
   held::Drawn,
   late::{self, Coming, Late},
   live,
+  policy::Around,
 };
 use axum::{
   body::Body,
@@ -333,15 +334,15 @@ impl Ask {
     }
     let same = inner.news.is_some() || d.allow_embedding;
     let csp = cached_policy(inner.id, now.id, host(&self.headers), kind, !first_hash.is_empty(), same, d.allow_frames, streams, || {
-      policy(
-        &self.surface.origin(&self.headers),
-        &kind_head.map_hash,
-        &if streams { format!("{first_hash} 'sha256-{}'", seal(START)) } else { first_hash.into() },
-        &inner.config.styles,
-        &inner.leads,
-        if same { "'self'" } else { "'none'" },
-        d.allow_frames,
-      )
+      inner.config.policy.header(&Around {
+        at: &self.surface.origin(&self.headers),
+        map: &kind_head.map_hash,
+        inline: &if streams { format!("{first_hash} 'sha256-{}'", seal(START)) } else { first_hash.into() },
+        styles: &inner.config.styles,
+        leads: &inner.leads,
+        framed: if same { "'self'" } else { "'none'" },
+        frames: d.allow_frames,
+      })
     });
     let body = if streams { late::stream(self, html, coming, END) } else { Body::from(html) };
     let mut r = (
@@ -461,39 +462,6 @@ fn idle_preloads<'a, 'r: 'a>(
 
 pub(crate) fn seal(script: &str) -> String {
   base64::prelude::BASE64_STANDARD.encode(sha2::Sha256::digest(script.as_bytes()))
-}
-
-fn policy(at: &str, map: &str, first: &str, styles: &[String], leads: &[String], framed: &str, frames: bool) -> String {
-  let mut out = String::with_capacity(280 + at.len() * (3 + styles.len()) + map.len() + first.len());
-  out.push_str("default-src 'none'; script-src ");
-  out.push_str(at);
-  out.push_str("/assets/ 'sha256-");
-  out.push_str(map);
-  out.push('\'');
-  out.push_str(first);
-  out.push_str("; style-src ");
-  out.push_str(at);
-  out.push_str("/assets/");
-  for s in styles {
-    out.push(' ');
-    out.push_str(at);
-    out.push_str(s);
-  }
-  out.push_str("; connect-src 'self'; img-src 'self'; font-src ");
-  out.push_str(at);
-  out.push_str("/assets/; form-action 'self'");
-  for l in leads {
-    out.push(' ');
-    out.push_str(l);
-  }
-  out.push_str("; base-uri 'none'; ");
-  if frames {
-    out.push_str("frame-src 'self'; ");
-  }
-  out.push_str("frame-ancestors ");
-  out.push_str(framed);
-  out.push_str("; require-trusted-types-for 'script'; trusted-types surface");
-  out
 }
 
 #[cfg(test)]

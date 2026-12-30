@@ -1,6 +1,6 @@
 # Pages
 
-Slow parts, long lists, shared pages, languages, light and dark, stylesheets, letters and themes.
+Slow parts, long lists, shared pages, languages, light and dark, sources from other sites, stylesheets, letters and themes.
 
 ## Slow parts
 
@@ -106,6 +106,42 @@ Add `("color-scheme", "light dark")` to a `Document`'s `meta`, so the empty page
 ## Pages inside a page
 
 An `<iframe>` can show another page of the same site, such as a preview. Draw the outer page with `Document { allow_frames: true, .. }` and the inner page with `allow_embedding: true`. Outside dev mode, the server sends `X-Frame-Options: DENY` and `frame-ancestors 'none'` in `Content-Security-Policy` by default; `allow_embedding: true` changes them to `SAMEORIGIN` and `'self'` and leaves out `Sites::chrome` on the inner page. No other site can frame either page.
+
+## Sources from other sites
+
+A page loads scripts, styles, images, data and fonts from its own site only. `policy` in `surface.json` lists what else the content security policy lets in:
+
+```json
+"policy": {
+  "scripts": ["https://widgets.example"],
+  "images": ["https://*.tiles.example", "blob:"],
+  "connections": ["https://*.tiles.example", "wss://live.example"],
+  "frames": ["https://widgets.example"],
+  "workers": ["blob:"],
+  "trusted_types": ["default"]
+}
+```
+
+| List | Directive | Also takes |
+| --- | --- | --- |
+| `scripts` | `script-src` | |
+| `styles` | `style-src` | |
+| `images` | `img-src` | `data:`, `blob:` |
+| `connections` | `connect-src` | `wss://` addresses |
+| `frames` | `frame-src` | |
+| `workers` | `worker-src` | `blob:` |
+| `fonts` | `font-src` | `data:` |
+| `trusted_types` | `trusted-types` | Names only |
+
+- A source is an `https://` host, a wildcard such as `https://*.tiles.example`, either with a port or a path, or a path of the app's own such as `/maps/`. The app does not start with anything else in a list, such as `*` or `'unsafe-inline'`.
+- The lists hold for every page of the app.
+- The browser refuses a script address or a worker address that a script sets as plain text, even from a listed source. A library that adds its own scripts or starts a worker needs a policy named `default`, made by a script of the app before the library starts:
+
+```ts
+trustedTypes.createPolicy("default", {
+  createScriptURL: (url) => (url.startsWith("https://widgets.example/") || url.startsWith("blob:") ? url : null),
+});
+```
 
 ## Stylesheets
 

@@ -505,13 +505,18 @@ pub(crate) mod tests {
     surface_with(Settings::new("."))
   }
   pub(crate) fn surface_with(settings: Settings) -> Surface {
-    surface_in(settings, None)
+    surface_in(settings, serde_json::json!({}), None)
+  }
+  pub(crate) fn surface_set(more: serde_json::Value) -> Surface {
+    surface_in(Settings::new("."), more, None)
   }
   pub(crate) fn surface_dev(news: watch::Receiver<News>) -> Surface {
-    surface_in(Settings::new("."), Some(news))
+    surface_in(Settings::new("."), serde_json::json!({}), Some(news))
   }
-  fn surface_in(settings: Settings, news: Option<watch::Receiver<News>>) -> Surface {
-    let config = serde_json::from_value(serde_json::json!({"sources": [], "modules": {"always": [], "wanted": []}, "reader": {"language": "en-AU", "zone": "UTC", "follow": false}})).unwrap();
+  fn surface_in(settings: Settings, more: serde_json::Value, news: Option<watch::Receiver<News>>) -> Surface {
+    let mut config = serde_json::json!({"sources": [], "modules": {"always": [], "wanted": []}, "reader": {"language": "en-AU", "zone": "UTC", "follow": false}});
+    config.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    let config = serde_json::from_value(config).unwrap();
     let files = BTreeMap::from([
       ("app.css".into(), "app.css".into()),
       ("core.js".into(), "core.js".into()),
@@ -635,6 +640,17 @@ pub(crate) mod tests {
         );
       }
     }
+  }
+  #[tokio::test]
+  async fn each_app_sends_the_sources_of_its_own_settings() {
+    let sent = async |more| {
+      let app = surface_set(more).around(Router::new().route("/", get(async |ask: Ask| ask.document(Document::titled("P")))));
+      asks(&app, "GET", "/", &[("host", "app.test")]).await.1["content-security-policy"].to_str().unwrap().to_string()
+    };
+    let strict = sent(serde_json::json!({})).await;
+    let wider = sent(serde_json::json!({"policy": {"images": ["https://tiles.example"]}})).await;
+    assert_ne!(wider, strict);
+    assert_eq!(wider, strict.replace("img-src 'self'", "img-src 'self' https://tiles.example"));
   }
   #[tokio::test]
   async fn a_failure_is_answered_in_the_format_that_was_asked_for() {

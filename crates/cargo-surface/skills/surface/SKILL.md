@@ -88,6 +88,7 @@ Links and forms work with no script. Keep it that way: write the form and its ha
 - `ask.answer().toast("Saved")` adds a notice, and `.open("id")` opens a dialog.
 - `.region("main", &page).address("/orders/7")` answers a form with the page it leads to, so the browser asks for nothing more.
 - `App::language` chooses the language of each request. Say `Language::Reader` when a cookie or a header had a say in it, and `Language::Address` when the address alone decided.
+- A script, map or frame from another site needs its host under `policy` in `surface.json`.
 - Check what a form sends in its handler, even where the view already limits it.
 
 ## Before finishing
