@@ -28,6 +28,8 @@ const COPIED: &str = "island";
 const BUILT: &str = "built.json";
 
 pub type Code = BTreeMap<String, String>;
+/// The file name each script of a split island is imported by.
+pub type Names = BTreeMap<String, String>;
 
 #[derive(Serialize, Deserialize)]
 struct Ready {
@@ -49,7 +51,7 @@ struct ChunkMeta {
   imports: Vec<String>,
 }
 
-type Bundle = (Code, BTreeMap<String, ChunkMeta>);
+type Bundle = (Code, BTreeMap<String, ChunkMeta>, Names);
 type Alias = Vec<(String, Vec<Option<String>>)>;
 type External = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
@@ -122,7 +124,7 @@ fn needs(m: &ChunkMeta) -> BTreeSet<String> {
   m.imports.iter().filter_map(|i| i.strip_prefix("@surface/")).filter(|n| *n != "core").map(String::from).collect()
 }
 
-pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<(Code, BTreeSet<String>), String> {
+pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<(Code, BTreeSet<String>, Names), String> {
   let own = c.behaviours.as_ref().map(|b| p.at(b));
   let mut sources = Sources {
     libraries: &p.libraries,
@@ -132,6 +134,7 @@ pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<(Code,
   };
   let mut code = Code::new();
   let mut needed = BTreeSet::new();
+  let mut names = Names::new();
   let ours = read(&Path::new(FRAMEWORK).join("runtime"));
   let mut take = |name: &str, r: Option<&Ready>, whole: bool| {
     r.filter(|r| (whole || sources.serves(r)) && sources.fresh(r))
@@ -166,8 +169,9 @@ pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<(Code,
     }
     code.extend(fw.0);
     code.extend(ap.0);
+    names = ap.2;
   }
-  Ok((code, needed))
+  Ok((code, needed, names))
 }
 
 async fn framework(want: &Wanted, work: &Path) -> Result<Bundle, String> {
@@ -196,12 +200,12 @@ async fn framework(want: &Wanted, work: &Path) -> Result<Bundle, String> {
       }
     }
     let ext: External = Arc::new(move |s: &str| s.strip_prefix("@surface/").is_some_and(|n| others.contains(n)));
-    bundle(&entries, ext, alias, work).await
+    bundle(&entries, ext, alias, false, work).await
   };
-  let ((mut code, mut meta), (c, m)) = tokio::try_join!(bundle(&want.framework, any_surface, Vec::new(), work), cores)?;
+  let ((mut code, mut meta, names), (c, m, _)) = tokio::try_join!(bundle(&want.framework, any_surface, Vec::new(), false, work), cores)?;
   code.extend(c);
   meta.extend(m);
-  Ok((code, meta))
+  Ok((code, meta, names))
 }
 
 async fn app(entries: &BTreeMap<String, PathBuf>, shared: &[String], own: Option<&Path>, work: &Path) -> Result<Bundle, String> {
@@ -225,7 +229,7 @@ async fn app(entries: &BTreeMap<String, PathBuf>, shared: &[String], own: Option
     .map(|(n, f)| (format!("@surface/{n}$"), vec![Some(f.display().to_string())]))
     .collect();
   let ext: External = Arc::new(move |s: &str| s.strip_prefix("@surface/").is_some_and(|n| allowed.contains(n)));
-  bundle(entries, ext, alias, work).await
+  bundle(entries, ext, alias, true, work).await
 }
 
 fn run_async<F, T>(future: F) -> T
@@ -245,7 +249,7 @@ where
   })
 }
 
-async fn bundle(entries: &BTreeMap<String, PathBuf>, external: External, alias: Alias, work: &Path) -> Result<Bundle, String> {
+async fn bundle(entries: &BTreeMap<String, PathBuf>, external: External, alias: Alias, split: bool, work: &Path) -> Result<Bundle, String> {
   if entries.is_empty() {
     return Ok(Default::default());
   }
@@ -255,16 +259,18 @@ async fn bundle(entries: &BTreeMap<String, PathBuf>, external: External, alias: 
     let external = Arc::clone(&external);
     let alias = alias.clone();
     let work = work.clone();
-    async move { bundle_one(name, entry, external, alias, work).await }
+    async move { bundle_one(name, entry, external, alias, split, work).await }
   }))
   .await?;
   let mut code = Code::new();
   let mut meta = BTreeMap::new();
-  for (name, text, chunk) in built {
-    code.insert(name.clone(), text);
+  let mut names = Names::new();
+  for (name, texts, files, chunk) in built {
+    code.extend(texts);
+    names.extend(files);
     meta.insert(name, chunk);
   }
-  Ok((code, meta))
+  Ok((code, meta, names))
 }
 
 async fn bundle_one(
@@ -272,15 +278,18 @@ async fn bundle_one(
   entry: PathBuf,
   external: External,
   alias: Alias,
+  split: bool,
   work: PathBuf,
-) -> Result<(String, String, ChunkMeta), String> {
+) -> Result<(String, Code, Names, ChunkMeta), String> {
   let mut bundler = Bundler::new(BundlerOptions {
     input: Some(vec![InputItem { name: Some(name.clone()), import: entry.display().to_string() }]),
     cwd: Some(work),
     platform: Some(Platform::Browser),
     format: Some(OutputFormat::Esm),
     minify: Some(RawMinifyOptions::Bool(true)),
-    code_splitting: Some(CodeSplittingMode::Bool(false)),
+    code_splitting: Some(CodeSplittingMode::Bool(split)),
+    entry_filenames: Some("[name].[hash].js".to_string().into()),
+    chunk_filenames: Some("[name].[hash].js".to_string().into()),
     log_level: Some(LogLevel::Silent),
     tsconfig: Some(TsConfig::Auto(false)),
     module_types: Some([(".js".into(), ModuleType::Ts)].into_iter().collect()),
@@ -302,17 +311,29 @@ async fn bundle_one(
   if !unresolved.is_empty() {
     return Err(explained(&unresolved));
   }
-  let chunk = output
+  let chunks: Vec<_> = output
     .assets
     .into_iter()
-    .find_map(|a| match a {
+    .filter_map(|a| match a {
       Output::Chunk(c) => Some(c),
       Output::Asset(_) => None,
     })
-    .ok_or_else(|| format!("rolldown emitted no chunk for {name}"))?;
-  let inputs = chunk.modules.keys.iter().map(|id| PathBuf::from(id.as_str())).collect();
-  let imports = chunk.imports.iter().chain(&chunk.dynamic_imports).map(|s| s.to_string()).collect();
-  Ok((name, chunk.code.clone(), ChunkMeta { inputs, imports }))
+    .collect();
+  if !chunks.iter().any(|c| c.is_entry) {
+    return Err(format!("rolldown emitted no chunk for {name}"));
+  }
+  let inputs = chunks.iter().flat_map(|c| &c.modules.keys).map(|id| PathBuf::from(id.as_str())).collect();
+  let imports = chunks.iter().flat_map(|c| c.imports.iter().chain(&c.dynamic_imports)).map(|s| s.to_string()).collect();
+  let mut code = Code::new();
+  let mut names = Names::new();
+  for c in &chunks {
+    let own = if c.is_entry { name.clone() } else { c.filename.trim_end_matches(".js").to_string() };
+    if chunks.len() > 1 {
+      names.insert(own.clone(), c.filename.to_string());
+    }
+    code.insert(own, c.code.clone());
+  }
+  Ok((name, code, names, ChunkMeta { inputs, imports }))
 }
 
 fn explained(diagnostics: &[BuildDiagnostic]) -> String {
@@ -377,9 +398,10 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
     .collect::<Result<_, _>>()
     .map_err(|e| e.to_string())?;
   let mut digests = Digests::default();
-  let mut made = |(code, meta): Bundle, keys: &BTreeMap<String, String>| -> Built {
+  let mut made = |(code, meta, names): Bundle, keys: &BTreeMap<String, String>| -> Built {
     code
       .into_iter()
+      .filter(|(n, _)| !names.contains_key(n))
       .map(|(n, code)| {
         let m = meta.get(&n).expect("rolldown names every output");
         let from = m

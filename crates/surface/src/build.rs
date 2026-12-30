@@ -136,7 +136,7 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
     }
   }
 
-  let (scripts, needed) = scripts::make(c, p, &entries.want, &work)?;
+  let (scripts, needed, names) = scripts::make(c, p, &entries.want, &work)?;
   let made: BTreeMap<String, String> =
     scripts.into_iter().map(|(n, t)| (format!("{n}.js"), t)).chain([("app.css".to_string(), b.css.clone())]).collect();
   let small: BTreeMap<String, Vec<u8>> = if dev {
@@ -176,7 +176,7 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
 
   let mut files = BTreeMap::new();
   let mut keep = |n: &str, bytes: &[u8]| -> Result<(), String> {
-    let real = hashed(n, bytes);
+    let real = n.strip_suffix(".js").and_then(|n| names.get(n)).cloned().unwrap_or_else(|| hashed(n, bytes));
     let to = out.join(&real);
     if !to.exists() {
       std::fs::write(&to, bytes).map_err(io)?
@@ -325,5 +325,44 @@ mod tests {
     for n in ["core", "patch", "keep", "overlay", "follow", "filter"] {
       assert!(release.imports.contains_key(&format!("@surface/{n}")), "@surface/{n} missing from release.imports");
     }
+  }
+
+  #[test]
+  fn what_an_island_imports_later_is_a_file_of_its_own() {
+    let dir = std::env::temp_dir().join(format!("surface-build-later-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let app_dir = dir.join("app");
+    std::fs::create_dir_all(&app_dir).unwrap();
+    std::fs::write(app_dir.join("home.view.html"), "<main><x-probe></x-probe></main>").unwrap();
+    std::fs::write(
+      app_dir.join("x-probe.ts"),
+      "import { island } from \"@surface/island\";\nimport { said } from \"./said.ts\";\nisland(\"x-probe\", () => void import(\"./heavy.ts\").then((m) => m.run(said)));\n",
+    )
+    .unwrap();
+    std::fs::write(app_dir.join("said.ts"), "export const said = [\"shared words\"];\n").unwrap();
+    std::fs::write(
+      app_dir.join("heavy.ts"),
+      "import { said } from \"./said.ts\";\nexport const run = (by: string[]) => document.title = by === said ? \"heavy words\" : \"\";\n",
+    )
+    .unwrap();
+    let cfg: Config = serde_json::from_value(json!({
+      "sources": ["app"],
+      "modules": {"always": [], "wanted": []},
+      "reader": {"language": "en-AU", "zone": "UTC", "follow": false}
+    }))
+    .unwrap();
+    let places = Places { source: dir.clone(), build: dir.join("build"), store: dir.join("store"), libraries: vec![] };
+    let checked = crate::check::check(&cfg, &places, &[crate::page::<Blank>("home")]).unwrap();
+    let (release, _) = build(&cfg, &places, &checked, false).unwrap();
+    let read = |file: &str| std::fs::read_to_string(dir.join("build/assets").join(file)).unwrap();
+    let island = read(&release.files["x-probe.js"]);
+    let scripts: BTreeMap<&String, String> = release.files.values().filter(|f| f.ends_with(".js")).map(|f| (f, read(f))).collect();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(!island.contains("heavy words"), "{island}");
+    let (heavy, code) = scripts.iter().find(|(_, code)| code.contains("heavy words")).unwrap();
+    assert!(island.contains(&format!("./{heavy}")), "{island}");
+    assert_eq!(scripts.values().filter(|code| code.contains("shared words")).count(), 1);
+    assert!(code.contains(&format!("./{}", release.files["x-probe.js"])), "{code}");
   }
 }
