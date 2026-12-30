@@ -10,9 +10,15 @@ type Extra = {
   found?: (count: number) => void;
 };
 
-export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value: string, option: HTMLElement) => void, signal: AbortSignal, { ask, many, chosen, found }: Extra = {}) => {
+export const listbox = (
+  input: HTMLInputElement,
+  list: HTMLElement,
+  pick: (value: string, option: HTMLElement) => void,
+  signal: AbortSignal,
+  { ask, many, chosen, found }: Extra = {},
+) => {
   const options = () => [...list.querySelectorAll<HTMLElement>("[role=option]:not([data-none])")];
-  const shown = () => options().filter((option) => !option.hidden && option.ariaDisabled !== "true");
+  const visible = (all: HTMLElement[]) => all.filter((option) => !option.hidden && option.ariaDisabled !== "true");
   let at: HTMLElement | undefined;
   let early = false;
   let typed = !list.popover;
@@ -24,9 +30,9 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
     at.toggleAttribute("data-at", on);
     if (!chosen) at.ariaSelected = String(on);
   };
-  const paint = () => {
+  const paint = (all = options()) => {
     const values = chosen?.();
-    if (values) for (const option of options()) option.ariaSelected = String(values.includes(option.dataset.value!));
+    if (values) for (const option of all) option.ariaSelected = String(values.includes(option.dataset.value!));
   };
   const point = (next?: HTMLElement) => {
     mark(false);
@@ -40,6 +46,7 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
   };
   const stop = () => {
     clearTimeout(timer);
+    early = false;
     asking?.abort();
     list.ariaBusy = null;
   };
@@ -54,11 +61,14 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
   };
   const filter = () => {
     const want = typed ? input.value.trim().toLowerCase() : "";
-    if (!ask) for (const option of options()) option.hidden = !` ${option.textContent!.trim().toLowerCase().replace(/\s+/g, " ")}`.includes(` ${want}`);
-    open(shown().length > 0 || !!list.querySelector("[data-none]"));
-    paint();
-    point((!typed && !many && shown().find((option) => option.ariaSelected === "true")) || shown()[0]);
-    found?.(shown().length);
+    const all = options();
+    if (!ask)
+      for (const option of all) option.hidden = !` ${option.textContent!.trim().toLowerCase().replace(/\s+/g, " ")}`.includes(` ${want}`);
+    const rows = visible(all);
+    open(rows.length > 0 || !!list.querySelector("[data-none]"));
+    paint(all);
+    point((!typed && !many && rows.find((option) => option.ariaSelected === "true")) || rows[0]);
+    found?.(rows.length);
     if (early && at) choose(at);
   };
   const find = () => {
@@ -68,7 +78,10 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
     asking = new AbortController();
     const mine = AbortSignal.any([signal, asking.signal]);
     list.ariaBusy = "true";
-    const go = () => ask(typed ? input.value.trim() : "", mine).catch((error) => mine.aborted || reportError(error)).finally(() => mine.aborted || (list.ariaBusy = null));
+    const go = () =>
+      ask(typed ? input.value.trim() : "", mine)
+        .catch((error) => mine.aborted || reportError(error))
+        .finally(() => mine.aborted || (list.ariaBusy = null));
     timer = setTimeout(go, typed ? 150 : 0);
   };
   const choose = (option: HTMLElement) => {
@@ -85,48 +98,68 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
 
   if (list.popover) {
     open(false);
-    input.addEventListener("blur", () => {
-      stop();
-      open(false);
-    }, { signal });
+    input.addEventListener(
+      "blur",
+      () => {
+        stop();
+        open(false);
+      },
+      { signal },
+    );
     input.addEventListener("click", () => input.ariaExpanded !== "true" && find(), { signal });
     if (document.activeElement === input && input.value !== input.defaultValue) {
       typed = true;
       find();
     }
   } else filter();
-  input.addEventListener("input", () => {
-    early = false;
-    typed = true;
-    find();
-  }, { signal });
-  list.addEventListener("surface:filled", () => {
-    if (list.popover && document.activeElement !== input) return;
-    filter();
-  }, { signal });
-  input.addEventListener("keydown", (event) => {
-    if (composing(event)) return;
-    const step = move[event.key];
-    if (step) {
-      if (input.ariaExpanded !== "true") find();
+  input.addEventListener(
+    "input",
+    () => {
+      early = false;
+      typed = true;
+      find();
+    },
+    { signal },
+  );
+  list.addEventListener(
+    "surface:filled",
+    () => {
+      if (list.popover && document.activeElement !== input) return;
+      filter();
+    },
+    { signal },
+  );
+  input.addEventListener(
+    "keydown",
+    (event) => {
+      if (composing(event)) return;
+      const step = move[event.key];
+      if (step) {
+        if (input.ariaExpanded !== "true") find();
+        else {
+          const rows = visible(options());
+          point(step(rows, rows.indexOf(at!)));
+        }
+      } else if (event.key === "Enter" && (list.ariaBusy === "true" || (!at && !list.popover && !list.childElementCount))) early = true;
+      else if (event.key === "Enter" && at) choose(at);
+      else if (event.key === "Escape" && list.popover && input.ariaExpanded === "true") open(false);
       else {
-        const rows = shown();
-        point(step(rows, rows.indexOf(at!)));
+        if (event.key === "Tab" && list.popover) open(false);
+        return;
       }
-    } else if (event.key === "Enter" && at) choose(at);
-    else if (event.key === "Enter" && !list.popover && !list.childElementCount) early = true;
-    else if (event.key === "Escape" && list.popover && input.ariaExpanded === "true") open(false);
-    else {
-      if (event.key === "Tab" && list.popover) open(false);
-      return;
-    }
-    event.preventDefault();
-  }, { signal });
+      event.preventDefault();
+    },
+    { signal },
+  );
   list.addEventListener("pointerdown", (event) => event.preventDefault(), { signal });
-  list.addEventListener("click", (event) => {
-    const option = (event.target as Element).closest<HTMLElement>("[role=option]:not([data-none])");
-    if (option && option.ariaDisabled !== "true") choose(option);
-  }, { signal });
+  list.addEventListener(
+    "click",
+    (event) => {
+      const option = (event.target as Element).closest<HTMLElement>("[role=option]:not([data-none])");
+      if (option && option.ariaDisabled !== "true") choose(option);
+    },
+    { signal },
+  );
   signal.addEventListener("abort", stop);
-  return paint;
+  return () => paint();
 };

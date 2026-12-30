@@ -23,29 +23,48 @@ export const splitter = (bar: HTMLElement, set: (size: number) => void, signal: 
     before = now;
   };
 
-  bar.addEventListener("keydown", (event) => {
-    if (chord(event)) return;
-    const by = along(bar, event.key, !across);
-    if (by) to(number("now", start) + by * (event.shiftKey ? 10 : 1));
-    else if (event.key === "Home") to(min);
-    else if (event.key === "End") to(max);
-    else if (event.key === "Enter") collapse();
-    else return;
-    event.preventDefault();
-  }, { signal });
+  bar.addEventListener(
+    "keydown",
+    (event) => {
+      if (chord(event)) return;
+      const by = along(bar, event.key, !across);
+      if (by) to(number("now", start) + by * (event.shiftKey ? 10 : 1));
+      else if (event.key === "Home") to(min);
+      else if (event.key === "End") to(max);
+      else if (event.key === "Enter") collapse();
+      else return;
+      event.preventDefault();
+    },
+    { signal },
+  );
   bar.addEventListener("dblclick", () => to(start), { signal });
-  bar.addEventListener("pointerdown", (event) => {
-    if (event.button) return;
-    bar.setPointerCapture(event.pointerId);
-    bar.dataset.dragging = "";
-  }, { signal });
-  bar.addEventListener("pointermove", ({ clientX, clientY }) => {
-    if (bar.dataset.dragging === undefined) return;
-    const { left, top, width, height } = bar.parentElement!.getBoundingClientRect();
-    if (!width || !height) return;
-    const part = across ? (clientX - left) / width : (clientY - top) / height;
-    to((across && mirrored(bar) ? 1 - part : part) * 100);
-  }, { signal });
-  bar.addEventListener("lostpointercapture", () => delete bar.dataset.dragging, { signal });
-  signal.addEventListener("abort", () => delete bar.dataset.dragging);
+  let drag: { left: number; top: number; width: number; height: number; rtl: boolean } | undefined;
+  const stop = () => {
+    drag = undefined;
+    delete bar.dataset.dragging;
+  };
+  bar.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.button) return;
+      bar.setPointerCapture(event.pointerId);
+      bar.dataset.dragging = "";
+      const { left, top, width, height } = bar.parentElement!.getBoundingClientRect();
+      drag = { left, top, width, height, rtl: across && mirrored(bar) };
+    },
+    { signal },
+  );
+  bar.addEventListener(
+    "pointermove",
+    ({ clientX, clientY }) => {
+      if (!drag) return;
+      const { left, top, width, height, rtl } = drag;
+      if (!width || !height) return;
+      const part = across ? (clientX - left) / width : (clientY - top) / height;
+      to((rtl ? 1 - part : part) * 100);
+    },
+    { signal },
+  );
+  bar.addEventListener("lostpointercapture", stop, { signal });
+  signal.addEventListener("abort", stop);
 };

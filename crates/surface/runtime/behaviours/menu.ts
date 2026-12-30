@@ -14,14 +14,19 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
     (openers.get(list) as HTMLElement | undefined)?.focus();
     close(list);
   };
-  const items = () => [...list.querySelectorAll<HTMLButtonElement>(role)].filter((item) => !item.disabled && item.ariaDisabled !== "true" && owner(item) === list);
+  const items = () =>
+    [...list.querySelectorAll<HTMLButtonElement>(role)].filter(
+      (item) => !item.disabled && item.ariaDisabled !== "true" && owner(item) === list,
+    );
   const above = list.parentElement!.closest<HTMLElement>("[role=menu]");
   const search = typeahead();
   let start: number | undefined = 0;
   let point: At | undefined;
 
   const enter = () => {
-    if (start !== undefined && !items().includes(doc.activeElement as HTMLButtonElement)) items().at(start)?.focus();
+    if (start === undefined) return;
+    const all = items();
+    if (!all.includes(doc.activeElement as HTMLButtonElement)) all.at(start)?.focus();
   };
   const opened = () => {
     const by = openers.get(list);
@@ -39,29 +44,46 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
     point = at;
     void open(list, by);
   };
-  const hear = <K extends keyof HTMLElementEventMap>(on: Document | HTMLElement, type: K, fn: (event: HTMLElementEventMap[K]) => void, capture = false) =>
-    on.addEventListener(type, fn as EventListener, { signal, capture });
+  const hear = <K extends keyof HTMLElementEventMap>(
+    on: Document | HTMLElement,
+    type: K,
+    fn: (event: HTMLElementEventMap[K]) => void,
+    capture = false,
+  ) => on.addEventListener(type, fn as EventListener, { signal, capture });
 
   hear(doc, "keydown", (event) => {
-    if (event.key === "Escape" && list.popover === "manual" && isOpen(list)) {
+    const { key } = event;
+    if (key === "Escape" && list.popover === "manual" && isOpen(list)) {
       event.preventDefault();
       return leave();
     }
     const by = (event.target as Element).closest<HTMLElement>(mine);
-    if (!by || (above ? along(by, event.key) !== 1 : event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+    if (!by || (above ? along(by, key) !== 1 : key !== "ArrowDown" && key !== "ArrowUp")) return;
     event.preventDefault();
-    show(by, event.key === "ArrowUp" ? -1 : 0);
+    show(by, key === "ArrowUp" ? -1 : 0);
   });
 
   const asked = (target: EventTarget | null) => (target as Element).closest("[data-area]")?.querySelector<HTMLElement>(mine);
   let press = 0;
   let from: At = [0, 0];
+  let hovered = false;
+  const cancel = () => {
+    clearTimeout(press);
+    press = 0;
+  };
+  const later = (run: () => void, ms = 100) => {
+    cancel();
+    press = setTimeout(() => {
+      press = 0;
+      run();
+    }, ms);
+  };
   if (!above) {
     hear(doc, "contextmenu", (event) => {
       const by = asked(event.target);
       if (!by || event.defaultPrevented) return;
       event.preventDefault();
-      clearTimeout(press);
+      cancel();
       const { clientX, clientY } = event as MouseEvent;
       show(by, 0, clientX || clientY ? [clientX, clientY] : undefined);
     });
@@ -69,55 +91,59 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
       if (isOpen(list) && list.popover === "manual" && !list.contains(event.target as Node)) close(list);
       const by = event.pointerType === "touch" && event.isPrimary && asked(event.target);
       from = [event.clientX, event.clientY];
-      clearTimeout(press);
-      if (by) press = setTimeout(() => show(by, 0, from), 500);
+      cancel();
+      if (by) later(() => show(by, 0, from), 500);
     });
-    hear(doc, "pointermove", ({ clientX, clientY }) => Math.hypot(clientX - from[0], clientY - from[1]) > 10 && clearTimeout(press));
-    for (const type of ["pointerup", "pointercancel"] as const) hear(doc, type, () => clearTimeout(press));
+    hear(doc, "pointermove", ({ clientX, clientY }) => press && Math.hypot(clientX - from[0], clientY - from[1]) > 10 && cancel());
+    for (const type of ["pointerup", "pointercancel"] as const) hear(doc, type, cancel);
   } else {
-    let hovered = false;
     const nearing = (x: number, y: number) => {
       const { left, right, top, bottom } = list.getBoundingClientRect();
       const part = (x - from[0]) / ((from[0] < left ? left : right) - from[0]);
       return part >= 0 && part <= 1 && y > from[1] + (top - 8 - from[1]) * part - 4 && y < from[1] + (bottom + 8 - from[1]) * part + 4;
     };
-    const later = (run: () => void) => {
-      clearTimeout(press);
-      press = setTimeout(run, 100);
-    };
     const over = (by: HTMLElement) => {
-      if (isOpen(list)) return clearTimeout(press);
+      if (isOpen(list)) return cancel();
       later(() => {
         hovered = true;
         show(by);
       });
     };
-    hear(above, "pointermove", (event) => {
-      const { target, clientX, clientY, pointerType } = event;
-      if (pointerType === "touch") return;
-      if (list.contains(target as Node)) return clearTimeout(press);
-      const by = (target as Element).closest<HTMLElement>(mine);
-      if (by) {
-        if (!isOpen(list) && from[0] === clientX && from[1] === clientY) return;
-        from = [clientX, clientY];
-        return over(by);
-      }
-      if (!isOpen(list)) return clearTimeout(press);
-      if (!nearing(clientX, clientY)) return close(list);
-      event.stopPropagation();
-      later(() => {
-        close(list);
-        (target as Element).closest<HTMLElement>(role)?.focus();
-      });
-    }, true);
-    hear(above, "click", (event) => {
-      if (!hovered || !(event.target as Element).closest(mine)) return;
-      event.preventDefault();
-      hovered = false;
-      start = 0;
-      enter();
-    }, true);
-    hear(list, "toggle", (event) => (event as ToggleEvent).newState === "closed" && (hovered = false));
+    hear(
+      above,
+      "pointermove",
+      (event) => {
+        const { target, clientX, clientY, pointerType } = event;
+        if (pointerType === "touch") return;
+        if (list.contains(target as Node)) return cancel();
+        const by = (target as Element).closest<HTMLElement>(mine);
+        if (by) {
+          if (!isOpen(list) && from[0] === clientX && from[1] === clientY) return;
+          from = [clientX, clientY];
+          return over(by);
+        }
+        if (!isOpen(list)) return cancel();
+        if (!nearing(clientX, clientY)) return close(list);
+        event.stopPropagation();
+        later(() => {
+          close(list);
+          (target as Element).closest<HTMLElement>(role)?.focus();
+        });
+      },
+      true,
+    );
+    hear(
+      above,
+      "click",
+      (event) => {
+        if (!hovered || !(event.target as Element).closest(mine)) return;
+        event.preventDefault();
+        hovered = false;
+        start = 0;
+        enter();
+      },
+      true,
+    );
     const by = above.querySelector<HTMLElement>(mine);
     if (by?.matches(":hover")) over(by);
   }
@@ -134,25 +160,33 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
   hear(list, "toggle", (event) => {
     if (event.target !== list) return;
     if ((event as ToggleEvent).newState === "open") opened();
-    else list.popover = "auto";
+    else {
+      list.popover = "auto";
+      hovered = false;
+    }
   });
   list.addEventListener("surface:filled", () => isOpen(list) && opened(), { signal });
   hear(list, "keydown", (event) => {
-    if (event.key === "Tab") return close(list);
+    const { key } = event;
+    if (key === "Tab") return close(list);
     if (owner(event.target as Element) !== list) return;
     const all = items();
     const at = all.indexOf(doc.activeElement as HTMLButtonElement);
-    if (event.key === "Escape" || (above && along(list, event.key) === -1)) {
+    if (key === "Escape" || (above && along(list, key) === -1)) {
       event.preventDefault();
       event.stopPropagation();
       return leave();
     }
     const next =
-      event.key === "ArrowDown" ? all[(at + 1) % all.length]
-      : event.key === "ArrowUp" ? all.at(at < 1 ? -1 : at - 1)
-      : event.key === "Home" ? all[0]
-      : event.key === "End" ? all.at(-1)
-      : search(event, all, at);
+      key === "ArrowDown"
+        ? all[(at + 1) % all.length]
+        : key === "ArrowUp"
+          ? all.at(at < 1 ? -1 : at - 1)
+          : key === "Home"
+            ? all[0]
+            : key === "End"
+              ? all.at(-1)
+              : search(event, all, at);
     if (!next) return;
     event.preventDefault();
     next.focus();
@@ -165,6 +199,6 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
     const item = (target as Element).closest(role);
     if (item && item.ariaHasPopup !== "menu") queueMicrotask(() => isOpen(list) && close(list));
   });
-  signal.addEventListener("abort", () => clearTimeout(press));
+  signal.addEventListener("abort", cancel);
   if (isOpen(list)) opened();
 };

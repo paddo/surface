@@ -1,13 +1,15 @@
 /// <reference path="../env.d.ts" />
-import { page, scan } from "@surface/core";
+import { scan } from "@surface/core";
+import { doc } from "./shared/dom.ts";
 import { formKey } from "./shared/form.ts";
+import { load, natively } from "./shared/load.ts";
 import { calm } from "./shared/slide.ts";
-import { fields, redraw, settle, value } from "./patch/fields.ts";
-import { match, morph, older, place } from "./patch/match.ts";
+import { fields, settle, unsent, value } from "./patch/fields.ts";
+import { match, morph, older, place, same, takeOut } from "./patch/match.ts";
 import { toast } from "./patch/toast.ts";
 
 export { edited, settle, ticks, value } from "./patch/fields.ts";
-export { place, put } from "./patch/match.ts";
+export { place, put, takeOut } from "./patch/match.ts";
 export { toast };
 
 const asking = new Map<object, number>();
@@ -19,8 +21,11 @@ export const request = (url: string, init: RequestInit = {}, by: (to: URL, init:
   asking.set(token, performance.now());
   return by(to, init).finally(() => setTimeout(() => asking.delete(token), 6000));
 };
-const doc = document;
-const listed = (holds = "") => holds.split(",").filter(Boolean).map((one) => one.split("=") as [string, string]);
+const listed = (holds = "") =>
+  holds
+    .split(",")
+    .filter(Boolean)
+    .map((one) => one.split("=") as [string, string]);
 const held = new Map(listed(doc.documentElement.dataset.holds));
 export const holding = (): Record<string, string> => (held.size ? { "surface-holds": [...held].map((one) => one.join("=")).join() } : {});
 const touched = (el: Element) => {
@@ -48,87 +53,117 @@ const parseTemplates = (html: string) => {
   box.innerHTML = policy.createHTML(html) as string;
   return box;
 };
-export const hear = (html: string) => {
+export const hear = (html: string, stream?: string) => {
+  fetched.clear();
   const first = asking.size ? Math.min(...asking.values()) : Infinity;
   while (heard.length && heard[0]![0] < first) heard.shift();
   if (asking.size) {
     const box = parseTemplates(html);
-    for (const part of [...box.content.children] as HTMLTemplateElement[]) {
-      const { toast: t, open, location: path, address, title } = part.dataset;
-      if (t !== undefined || open !== undefined || path !== undefined || address !== undefined || title !== undefined) part.remove();
-    }
-    if (box.content.children.length) heard.push([performance.now(), location.href, box.innerHTML]);
+    for (const part of [...box.content.children] as HTMLTemplateElement[])
+      if (["toast", "open", "location", "address", "title"].some((k) => k in part.dataset)) part.remove();
+    if (box.content.children.length) heard.push([performance.now(), stream ? `\0${stream}` : location.href, box.innerHTML]);
   }
   apply(html);
+};
+
+const swap = (was: Element, to: Element) => {
+  if ((to as HTMLElement).dataset.same !== undefined || same(was, to)) return false;
+  match.lost ||= !!to.querySelector("[data-same]");
+  was.replaceWith(to);
+  return true;
 };
 
 export const apply = (html: string, asked = Infinity) => {
   early.clear();
   tag = null;
-  const here = location.href;
-  const box = parseTemplates(html + heard.flatMap(([at, of, late]) => (at > asked && of === here ? late : [])).join(""));
-  const moved = [...(box.content.children as HTMLCollectionOf<HTMLTemplateElement>)].find((part) => part.dataset.address)?.dataset.address;
-  if (moved && !nav) {
-    page.leaving = true;
-    location.href = moved;
-    return;
-  }
+  const from = location.href;
+  const moved = parseTemplates(html).content.querySelector<HTMLTemplateElement>("template[data-address]")?.dataset.address;
+  if (moved && !nav) return load(moved);
   // The address changes first, so a script that starts with the new content reads the new one.
   if (moved) for (const done of Object.values(nav!.navigate(moved, { info: "shown" }))) done.catch(() => {});
   guesses.off(html);
   const focus = doc.activeElement as HTMLElement | null;
   let to: string | undefined;
   let shown: string | undefined;
-  for (const part of box.content.children as HTMLCollectionOf<HTMLTemplateElement>) {
-    const { region, words: text, into, at, move, gone, toast: tone, location: path, title, open, follow, is, was, holds: inside } = part.dataset;
-    const words = part.content.textContent!;
-    for (const el of part.content.querySelectorAll("[style]")) el.removeAttribute("style");
-    if (region) {
-      const target = doc.getElementById(region);
-      const next = part.content.firstElementChild;
-      const have = drawing(held.get(region));
-      if (was && drawing(was) !== have) {
-        if (!target || !is || drawing(is) !== have) match.lost = true;
-        else {
-          held.set(region, is);
-          [target, ...target.querySelectorAll(fields)].forEach(redraw);
+  const step = (raw: string) => {
+    for (const part of parseTemplates(raw).content.children as HTMLCollectionOf<HTMLTemplateElement>) {
+      const {
+        region,
+        words: text,
+        into,
+        at,
+        move,
+        gone,
+        toast: tone,
+        location: path,
+        title,
+        open,
+        follow,
+        is,
+        was,
+        holds: inside,
+      } = part.dataset;
+      if (region || into) {
+        for (const el of part.content.querySelectorAll("[style]")) el.removeAttribute("style");
+        if (region) {
+          const target = doc.getElementById(region);
+          const next = part.content.firstElementChild;
+          const have = drawing(held.get(region));
+          if (was && drawing(was) !== have) {
+            if (!target || !is || drawing(is) !== have) match.lost = true;
+            else {
+              held.set(region, is);
+              unsent(target);
+            }
+          } else if (target && next) {
+            touched(target);
+            const fresh = !older(next, target) && swap(target, next);
+            if (fresh || morph(target, next)) {
+              if (is) held.set(region, is);
+              for (const [id, one] of listed(inside)) held.set(id, one);
+            }
+            (fresh ? next : target).dispatchEvent(new Event("surface:filled"));
+          }
+        } else {
+          const next = part.content.firstElementChild;
+          const list = doc.getElementById(into!);
+          const now = doc.getElementById(move ?? next?.getAttribute("id") ?? "");
+          if (!list || (now && next && older(next, now))) continue;
+          touched(list);
+          if (now) touched(now);
+          const fresh = !!(now && next && swap(now, next));
+          if (!fresh && now && next) morph(now, next);
+          const el = fresh ? next : (now ?? next);
+          if (el) place(list, el, at);
+          if (fresh) next!.dispatchEvent(new Event("surface:filled"));
         }
-      } else if (target && next) {
-        touched(target);
-        if (morph(target, next)) {
-          if (is) held.set(region, is);
-          for (const [id, one] of listed(inside)) held.set(id, one);
+      } else if (text) {
+        const el = doc.getElementById(text);
+        if (!el) continue;
+        touched(el);
+        el.textContent = part.content.textContent!;
+      } else if (gone) {
+        const el = doc.getElementById(gone);
+        if (el) {
+          touched(el);
+          takeOut(el);
         }
-        target.dispatchEvent(new Event("surface:filled"));
+      } else if (tone !== undefined) toast(part.content.textContent!, tone);
+      else if (title !== undefined) doc.title = part.content.textContent!;
+      else if (path) to = path;
+      else if (open) shown = open;
+      else if (follow && !doc.querySelector("[data-island='@surface/follow']")) {
+        const el = doc.createElement("div");
+        Object.assign(el.dataset, { island: "@surface/follow", load: "idle", at: follow });
+        doc.body.append(el);
       }
-    } else if (into) {
-      const next = part.content.firstElementChild;
-      const list = doc.getElementById(into);
-      const now = doc.getElementById(move ?? next?.id ?? "");
-      if (!list || (now && next && older(next, now))) continue;
-      touched(list);
-      if (now) touched(now);
-      if (now && next) morph(now, next);
-      const el = now ?? next;
-      if (el) place(list, el, at);
-    } else if (text) {
-      const el = doc.getElementById(text);
-      if (!el) continue;
-      touched(el);
-      el.textContent = words;
-    } else if (gone) {
-      const el = doc.getElementById(gone);
-      if (el) touched(el);
-      el?.remove();
-    } else if (tone !== undefined) toast(words, tone);
-    else if (title !== undefined) doc.title = words;
-    else if (path) to = path;
-    else if (open) shown = open;
-    else if (follow && !doc.querySelector("[data-island='@surface/follow']")) {
-      const el = doc.createElement("div");
-      Object.assign(el.dataset, { island: "@surface/follow", load: "idle", at: follow });
-      doc.body.append(el);
     }
+  };
+  step(html);
+  if (!to && asked < Infinity && heard.length) {
+    const open = new Set([...doc.querySelectorAll<HTMLElement>("[data-stream]")].map((el) => `\0${el.dataset.stream}`));
+    const late = heard.flatMap(([at, of, part]) => (at > asked && (of === from || open.has(of)) ? part : [])).join("");
+    if (late) step(late);
   }
   guesses.on();
   scan();
@@ -146,9 +181,17 @@ export const apply = (html: string, asked = Infinity) => {
   if (to) {
     const dest = new URL(to, location.href);
     if (nav && dest.origin === location.origin) return nav.navigate(to, { info: "leave" });
-    page.leaving = true;
-    location.href = to;
+    load(to);
   }
+};
+
+export const here = () => location.pathname + location.search;
+export const deliver = (html: string, asked: number, from: string) => {
+  fetched.clear();
+  if (here() === from) return apply(html, asked);
+  for (const part of parseTemplates(html).content.children as HTMLCollectionOf<HTMLTemplateElement>)
+    if (part.dataset.toast !== undefined) toast(part.content.textContent!, part.dataset.toast);
+  void refresh();
 };
 
 let tag: string | null = null;
@@ -190,8 +233,7 @@ const from = (answer: Response) => answer.headers.get("surface-build");
 export const outdated = (answer: Response) => from(answer) !== doc.documentElement.dataset.build;
 export const failed = (answer: Response) => !answer.ok && (!from(answer) || (answer.status >= 500 && outdated(answer)));
 const leave = (url: string) => {
-  page.leaving = true;
-  location.href = url;
+  load(url);
   return new Promise<never>(() => {});
 };
 
@@ -238,7 +280,8 @@ export const visit = async (url: string, signal: AbortSignal, quiet: boolean, ov
   const asked = known?.at ?? performance.now();
   const answer = await (known?.answer ?? get(url, holding(), signal));
   if (signal.aborted) return 0;
-  if (outdated(answer) || answer.status === 401 || (answer.headers.get("surface-kind") ?? "") !== (doc.documentElement.dataset.kind ?? "")) return leave(url);
+  if (outdated(answer) || answer.status === 401 || (answer.headers.get("surface-kind") ?? "") !== (doc.documentElement.dataset.kind ?? ""))
+    return leave(url);
   const status = await show(answer, !quiet, asked, false, signal);
   if (status) tag = answer.headers.get("etag");
   if (status && !quiet) land();
@@ -252,7 +295,10 @@ export const refresh = async (whole = false) => {
     if (location.href !== here) return 0;
     if (answer.status >= 500 && failed(answer)) return 0;
     if (outdated(answer)) {
-      await import("@surface/keep").then((m) => m.stash(), () => {});
+      await import("@surface/keep").then(
+        (m) => m.stash(),
+        () => {},
+      );
       return leave(here);
     }
     const status = await show(answer, false, asked, whole);
@@ -274,13 +320,15 @@ const dropPointers = (id?: number) => {
   }
 };
 doc.addEventListener("pointerdown", (e) => pointers.add(e.pointerId), { capture: true, passive: true });
-for (const type of ["pointerup", "pointercancel"]) doc.addEventListener(type, (e) => dropPointers((e as PointerEvent).pointerId), { capture: true, passive: true });
+for (const type of ["pointerup", "pointercancel"])
+  doc.addEventListener(type, (e) => dropPointers((e as PointerEvent).pointerId), { capture: true, passive: true });
 addEventListener("blur", () => dropPointers(), { passive: true });
 for (const type of ["contextmenu", "dragstart"]) addEventListener(type, () => dropPointers(), { capture: true, passive: true });
 doc.addEventListener("visibilitychange", () => dropPointers());
 export const unpressed = () => (pointers.size ? (release ??= Promise.withResolvers<void>()).promise : Promise.resolve());
 
-export const address = (form: HTMLFormElement, by: HTMLElement | null) => (by?.hasAttribute("formaction") ? (by as HTMLButtonElement).formAction : form.action);
+export const address = (form: HTMLFormElement, by: HTMLElement | null) =>
+  by?.hasAttribute("formaction") ? (by as HTMLButtonElement).formAction : new URL(form.getAttribute("action") ?? "", location.href).href;
 export const undelivered = (error: unknown) => {
   toast("That did not go through. Nothing was lost, so try again.", "bad");
   reportError(error);
@@ -290,7 +338,9 @@ const attempts = new WeakMap<HTMLFormElement, [string, string]>();
 export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
   if (form.dataset.state === "pending") return;
   form.dataset.state = "pending";
-  const files = form.enctype.startsWith("multipart") ? await import("@surface/upload").catch((e) => (delete form.dataset.state, Promise.reject(e))) : undefined;
+  const files = form.getAttribute("enctype")?.startsWith("multipart")
+    ? await import("@surface/upload").catch((e) => (delete form.dataset.state, Promise.reject(e)))
+    : undefined;
   if (files && !files.fits(form)) return void delete form.dataset.state;
   await busy.get(form);
   const data = new FormData(form, by);
@@ -302,12 +352,17 @@ export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
   const over = form.closest("dialog");
   form.inert = true;
   const wrong = () => [...form.querySelectorAll<HTMLElement>('[aria-invalid="true"]')];
-  const known = focus?.matches("input,select,textarea") ? wrong() : [];
+  const known = focus?.matches(fields) ? wrong() : [];
+  const from = here();
   let saved = false;
   let refused = false;
   try {
     const asked = performance.now();
-    const answer = await request(address(form, by), { method: "POST", body: files ? data : new URLSearchParams(sent), headers: { ...holding(), "idempotency-key": key } }, files?.post(form));
+    const answer = await request(
+      address(form, by),
+      { method: "POST", body: files ? data : new URLSearchParams(sent), headers: { ...holding(), "idempotency-key": key } },
+      files?.post(form),
+    );
     if (failed(answer)) throw Error(`${answer.status}`);
     if (outdated(answer)) {
       if (answer.ok) {
@@ -316,16 +371,13 @@ export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
         return await leave(to?.location ?? to?.address ?? location.href);
       }
       form.inert = false;
-      form.dataset.native = "";
-      page.leaving = true;
-      return form.requestSubmit(by);
+      return natively(form, by);
     }
     const html = await answer.text();
-    const box = parseTemplates(html);
-    if (over && answer.ok && ![...box.content.children].some((el) => (el as HTMLElement).dataset.region === over.id)) over.close();
+    if (over && answer.ok && ![...parseTemplates(html).content.children].some((el) => (el as HTMLElement).dataset.region === over.id))
+      over.close();
     if (answer.ok) for (const el of form.elements) settle(el, value(el));
-    fetched.clear();
-    apply(html, asked);
+    deliver(html, asked, from);
     const status = answer.status;
     if (status < 500) attempts.delete(form);
     saved = status < 400;

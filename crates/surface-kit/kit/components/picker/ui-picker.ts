@@ -1,3 +1,4 @@
+import { ask } from "@surface/ask";
 import { chips } from "@surface/chips";
 import { island } from "@surface/island";
 import { listbox } from "@surface/listbox";
@@ -18,25 +19,31 @@ island("ui-picker", (host, parts, signal) => {
   const search = async (typed: string, given: AbortSignal) => {
     const to = new URL(from!, location.href);
     to.searchParams.set("q", typed);
-    await (await import("@surface/ask")).ask(to.href, given);
+    await ask(to.href, given);
   };
   let none = false;
-  const paint = listbox(input, list, (picked, option) => {
-    const text = option.dataset.words!;
-    if (!many) return one(picked, text);
-    many.values().includes(picked) ? many.drop(picked) : many.add(picked, text);
-    if (!input.value) return;
-    input.value = "";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  }, signal, {
-    ...(from && { ask: search }),
-    many: !!many,
-    chosen: () => (many ? many.values() : value ? [value.value] : []),
-    found(count) {
-      if (!count && !none) say(list.querySelector("[data-none]").textContent, host);
-      none = !count;
+  const paint = listbox(
+    input,
+    list,
+    (picked, option) => {
+      const text = option.dataset.words!;
+      if (!many) return one(picked, text);
+      many.values().includes(picked) ? many.drop(picked) : many.add(picked, text);
+      if (!input.value) return;
+      input.value = "";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
     },
-  });
+    signal,
+    {
+      ...(from && { ask: search }),
+      many: !!many,
+      chosen: () => (many ? many.values() : value ? [value.value] : []),
+      found(count) {
+        if (!count && !none) say(list.querySelector("[data-none]").textContent, host);
+        none = !count;
+      },
+    },
+  );
   host.addEventListener("change", paint, { signal });
   if (!many) input.addEventListener("blur", () => (input.value.trim() ? (input.value = words) : one("", "")), { signal });
   input.form?.addEventListener("reset", () => setTimeout(() => ((words = input.value), paint())), { signal });

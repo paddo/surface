@@ -91,6 +91,7 @@ Give it a folder of its own, such as `app/ui/stages/`. The file has the componen
 - `required` and `once` on a part are checked where the component is used.
 - Put a state in an attribute and style the attribute. A class name is fixed text, and belongs to its own file.
 - Write roles and `aria-` attributes in the markup, so they are right before any script loads.
+- The checker allows only its fixed set of SVG and global attributes on SVG elements, and refuses `xlink:href`; use `href`.
 
 ## Add a script
 
@@ -99,7 +100,7 @@ Most components need none. Write one for keys, dragging or drawing that HTML and
 A tag with a hyphen is an island. Its script has the tag's name and sits beside the view. It loads when a pointer or focus first reaches the element, and an early press is replayed.
 
 ```html
-<count-words class="root"><textarea data-part="text" on-input="count()"></textarea> <output data-part="total"></output></count-words>
+<count-words class="root"><textarea aria-label="Your words" data-part="text" on-input="count()"></textarea> <output data-part="total"></output></count-words>
 ```
 
 ```ts count-words.ts
@@ -115,7 +116,7 @@ island("count-words", (host, parts, signal) => ({
 - Take the hard parts from the framework, such as `@surface/roving` for arrow keys, `@surface/listbox` for a list under a field, `@surface/menu`, `@surface/hover`, `@surface/reorder`, `@surface/splitter`, `@surface/tree`, `@surface/typeahead` and `@surface/say` for screen readers.
 - Pass `signal` to every listener.
 - Open a dialog with `open` from `@surface/overlay`, never with `showModal`.
-- List the keys in `data-keys="Arrow|Home"`, so one pressed before the script loads is replayed.
+- List the keys in `data-keys="Arrow|Home"`, so one pressed before the script loads is replayed. `data-keys` allows only `A-Z`, `a-z`, `0-9`, `|`, `_`, `(`, `)`, `^`, `$` and `-`, with balanced parentheses.
 - The control has to work, or be a plain form field, with no script.
 
 ## Write its guide

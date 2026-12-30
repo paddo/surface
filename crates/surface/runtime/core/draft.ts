@@ -1,6 +1,6 @@
-import { page } from "@surface/core";
 import { apply, busy, request, edited, failed, fetched, holding, outdated, settle, unpressed, undelivered, value } from "@surface/patch";
 import { formParams } from "./shared/form.ts";
+import { natively } from "./shared/load.ts";
 import { calm, slide, tops } from "./shared/slide.ts";
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
@@ -20,10 +20,8 @@ const ask = async (form: HTMLFormElement, by: HTMLElement | null) => {
     const answer = await request(url, { method: "POST", body, headers: holding(), keepalive: body.toString().length < 60_000 });
     if (failed(answer)) throw Error(`${answer.status}`);
     if (outdated(answer)) {
-      form.action = url;
-      form.dataset.native = "";
-      page.leaving = true;
-      return form.requestSubmit(by);
+      form.setAttribute("action", url);
+      return natively(form, by);
     }
     const html = await answer.text();
     await unpressed();
@@ -32,11 +30,11 @@ const ask = async (form: HTMLFormElement, by: HTMLElement | null) => {
       saved = true;
       for (const [el, was] of sent) settle(el, was);
     }
-    const rows = by && !calm.matches ? tops(form.querySelectorAll("[data-key]")) : [];
+    const rows = by && !calm.matches ? tops(form.querySelectorAll("[data-key]")) : null;
     fetched.clear();
     apply(html, asked);
     if (focus?.isConnected && document.activeElement === document.body) focus.focus();
-    for (const [el, top] of rows) if (el.isConnected) slide(el, top);
+    if (rows) slide(rows);
   } catch (error) {
     undelivered(error);
   } finally {
@@ -48,7 +46,10 @@ const ask = async (form: HTMLFormElement, by: HTMLElement | null) => {
 export const draft = (form: HTMLFormElement, by: HTMLElement | null = null) => {
   if (!by && waiting.has(form)) return;
   if (!by) waiting.add(form);
-  busy.set(form, (busy.get(form) ?? Promise.resolve()).then(() => ask(form, by)));
+  busy.set(
+    form,
+    (busy.get(form) ?? Promise.resolve()).then(() => ask(form, by)),
+  );
 };
 
 export const mount = (form: HTMLFormElement) => {

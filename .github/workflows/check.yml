@@ -25,6 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: rustup toolchain install
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
@@ -35,7 +36,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: npm ci
-      - run: pip install --upgrade pip && pip install --group dev
+      - run: pip install --upgrade pip && pip install --group lint
       - run: ruff format --check
       - run: ruff check
       - run: cargo install cargo-deny --locked --version 0.22.3
@@ -45,7 +46,10 @@ jobs:
       - run: cargo deny check
       - run: cargo test --workspace --locked
       - run: cargo run -p xtask --locked -- prebuild --check
+      - run: cargo run -p xtask --locked -- sizes
       - run: cargo run -p site --locked -- check
+      - run: npm run format:check
+      - run: npm run lint
       - run: npm run types
 
   oldest-rust:
@@ -60,7 +64,7 @@ jobs:
       - run: |
           oldest=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
           rustup toolchain install "$oldest" --profile minimal
-          cargo "+$oldest" check --workspace --locked
+          cargo "+$oldest" check --workspace --all-targets --all-features --locked
 
   actionlint:
     runs-on: ubuntu-24.04-arm
@@ -106,7 +110,7 @@ jobs:
           cache-dependency-path: pyproject.toml
       - if: matrix.browser == 'chrome'
         run: npm ci
-      - run: pip install --upgrade pip && pip install --group dev
+      - run: pip install --upgrade pip && pip install --group test
       - if: matrix.browser == 'webkit'
         run: playwright install --with-deps webkit
       - if: matrix.browser == 'chrome'
@@ -126,8 +130,8 @@ jobs:
           cargo test -p surface-changes --all-features --locked
       - name: Run the suites
         env:
-          EVERYWHERE: tests/browser.py tests/kit.py tests/pressure.py tests/answers.py tests/uploads.py tests/site.py examples/workshop/checks.py
-          ONCE: ${{ matrix.browser == 'chrome' && 'tests/release.py tests/dev.py tests/layout.py tests/portable.py tests/start.py tests/reads.py' || '' }}
+          EVERYWHERE: tests/browser.py tests/kit.py tests/pressure.py tests/answers.py tests/uploads.py tests/site.py examples/seating/checks.py examples/storefront/checks.py examples/workshop/checks.py
+          ONCE: ${{ matrix.browser == 'chrome' && 'tests/release.py tests/dev.py tests/layout.py tests/portable.py tests/start.py tests/reads.py tests/leaks.py' || '' }}
         run: |
           failed=()
           for suite in $EVERYWHERE $ONCE; do
@@ -138,6 +142,9 @@ jobs:
           if [[ "$BROWSER" == chrome ]]; then
             echo "::group::tests/layout.py site"
             python tests/layout.py site || failed+=("tests/layout.py site")
+            echo "::endgroup::"
+            echo "::group::scripts/measures/weight.py --check"
+            python scripts/measures/weight.py --check || failed+=("scripts/measures/weight.py --check")
             echo "::endgroup::"
           fi
           if ((${#failed[@]})); then echo "::error::failed: ${failed[*]}"; exit 1; fi
@@ -174,5 +181,8 @@ jobs:
           curl -sSf --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz/ready
           curl -sSf http://127.0.0.1:8080/healthz/alive | grep -F "\"surface\":\"$VERSION\""
           curl -sSf -o /dev/null "http://127.0.0.1:8080$PAGE"
+          if [ "$TARGET" = site ]; then
+            curl -sSf -H 'Sec-Fetch-Site: same-origin' --data-urlencode 'source=<Chip>ok</Chip>' --data-urlencode 'back=' http://127.0.0.1:8080/kit/dialog | grep -qF 'data-wrong="false"'
+          fi
           docker stop --time 30 try
           test "$(docker inspect -f '{{.State.ExitCode}}' try)" = 0

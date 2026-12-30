@@ -16,7 +16,7 @@ A field that depends on data, such as a form held as JSON, has a name the views 
 
 A draft posts when a field is left. Add `data-eager` to post in each pause in the typing, for a form that checks as someone writes.
 
-When a new release is out, a form that is half filled keeps what was typed while the page moves to it. A password, a card number, a file and anything inside `data-private` are left out.
+When a new release is out, a form that is half filled keeps what was typed while the page moves to it. The `keep` module skips passwords, files, `type="hidden"` inputs, card fields (`autocomplete="cc-..."`), `autocomplete="one-time-code"` fields, and anything with or inside `data-private`.
 
 A form that ends on another page can answer with that page. `ask.answer().region("main", &page).address("/orders/7").send()` draws it and gives the browser its address, with no second request. The focus goes to the first element with `autofocus`. The address still needs a handler of its own, for a reload and for a browser with no script.
 
@@ -24,12 +24,14 @@ A form that ends on another page can answer with that page. `ask.answer().region
 
 A form with a file field needs `enctype="multipart/form-data"` and the `upload` module. `<Sent />` in it shows how much has gone. `data-most` on the field is the most bytes one file may be, and is only there to save someone a wait: the handler decides.
 
-    async fn attach(ask: Ask, sent: Upload) -> Answer {
-        let mut sent = sent.max_bytes(20_000_000);
-        while let Some(part) = sent.next().await? {
-            while let Some(bytes) = sent.chunk().await? { … }
-        }
-    }
+```rust
+async fn attach(ask: Ask, sent: Upload) -> Answer {
+  let mut sent = sent.max_bytes(20_000_000);
+  while let Some(part) = sent.next().await? {
+    while let Some(bytes) = sent.chunk().await? { … }
+  }
+}
+```
 
 - The file arrives in pieces, so a handler that passes them on never holds a whole file.
 - `detect_mime(&bytes)` says what a file is by how it begins. Its name and type are only what someone says it is.
