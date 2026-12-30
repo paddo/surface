@@ -386,10 +386,8 @@ def sources(app):
   widget = "https://widgets.example/widget.js"
   pg = app.watched()
   pg.route("https://widgets.example/**", lambda r: r.fulfill(content_type="text/javascript", body="window.widget=1"))
-  pg.route(
-    "https://*.tiles.example/**",
-    lambda r: r.fulfill(content_type="application/json", body="{}", headers={"access-control-allow-origin": "*"}),
-  )
+  for site in ("https://*.tiles.example/**", "https://else.example/**"):
+    pg.route(site, lambda r: r.fulfill(content_type="application/json", body="{}", headers={"access-control-allow-origin": "*"}))
   pg.goto("/client")
   tried = """async(widget)=>{const o={};
       const load=(src)=>new Promise(done=>{const s=document.createElement('script');s.onload=()=>done('ran');s.onerror=()=>done('refused');s.src=src;document.head.append(s)}).catch(e=>e.name);
