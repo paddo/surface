@@ -1,3 +1,4 @@
+use axum::http::HeaderValue;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 
@@ -121,6 +122,24 @@ impl Policy {
       let _ = write!(out, " {name}");
     }
     out
+  }
+}
+
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Hsts {
+  Host,
+  Subdomains,
+  #[default]
+  Preload,
+}
+impl Hsts {
+  pub(crate) fn header(self) -> HeaderValue {
+    HeaderValue::from_static(match self {
+      Hsts::Host => "max-age=63072000",
+      Hsts::Subdomains => "max-age=63072000; includeSubDomains",
+      Hsts::Preload => "max-age=63072000; includeSubDomains; preload",
+    })
   }
 }
 

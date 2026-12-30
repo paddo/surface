@@ -52,7 +52,7 @@ pub use kept::Keeping;
 pub use letter::Letter;
 pub use pages::{Page, ViewModel, page};
 pub use places::{Library, Places};
-pub use policy::Policy;
+pub use policy::{Hsts, Policy};
 pub use remembers::Remembers;
 pub use serve::serve;
 pub use show::{Pieces, Show};

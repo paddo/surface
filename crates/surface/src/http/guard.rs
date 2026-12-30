@@ -4,6 +4,7 @@ use super::{
   format::{FORMAT, Format},
   said, takes,
 };
+use crate::Hsts;
 use axum::{
   body::{Body, HttpBody},
   extract::{Request, State},
@@ -256,6 +257,9 @@ impl Surface {
       "http://127.0.0.1".into()
     }
   }
+  fn strict(&self, h: &HeaderMap) -> Option<Hsts> {
+    (self.0.news.is_none() && self.public(h)).then_some(self.0.config.hsts)
+  }
   fn allowed_dev_host(&self, h: &HeaderMap) -> bool {
     let at = host(h);
     if at.is_empty() {
@@ -291,25 +295,23 @@ fn has_format_param(location: &str) -> bool {
   before_hash.split_once('?').is_some_and(|(_, q)| q.split('&').any(|p| p.split_once('=').is_some_and(|(k, _)| k == FORMAT)))
 }
 
-fn finish(mut a: Response, strict: bool) -> Response {
+fn finish(mut a: Response, strict: Option<Hsts>) -> Response {
   for (name, value) in EVERY {
     a.headers_mut().entry(name).or_insert(value);
   }
-  if strict {
-    a.headers_mut()
-      .entry(header::STRICT_TRANSPORT_SECURITY)
-      .or_insert(HeaderValue::from_static("max-age=63072000; includeSubDomains; preload"));
+  if let Some(hsts) = strict {
+    a.headers_mut().entry(header::STRICT_TRANSPORT_SECURITY).or_insert(hsts.header());
   }
   a
 }
 
 pub(crate) async fn headers(State(all): State<Arc<[Surface]>>, r: Request, next: Next) -> Response {
-  let strict = all.iter().any(|s| s.0.news.is_none() && s.public(r.headers()));
+  let strict = all.iter().find_map(|s| s.strict(r.headers()));
   finish(next.run(r).await, strict)
 }
 
 pub(super) async fn guard(State(s): State<Surface>, mut r: Request, next: Next) -> Response {
-  let strict = s.0.news.is_none() && s.public(r.headers());
+  let strict = s.strict(r.headers());
   let enc = pick_enc(r.headers());
   let path = r.uri().path();
   if path.starts_with("/assets/") || matches!(path, "/healthz/alive" | "/healthz/ready") {
@@ -341,7 +343,7 @@ pub(super) async fn guard(State(s): State<Surface>, mut r: Request, next: Next) 
       ask.surface.0.mine_cookie,
       m.text(),
       REMEMBERED.as_secs(),
-      if strict { "; Secure" } else { "" }
+      if strict.is_some() { "; Secure" } else { "" }
     ))
   {
     a.headers_mut().append(header::SET_COOKIE, c);

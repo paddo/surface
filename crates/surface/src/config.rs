@@ -1,4 +1,7 @@
-use crate::{policy::Policy, remembers::Remembers};
+use crate::{
+  policy::{Hsts, Policy},
+  remembers::Remembers,
+};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -26,6 +29,8 @@ pub struct Config {
   pub styles: Vec<String>,
   #[serde(default)]
   pub policy: Policy,
+  #[serde(default)]
+  pub hsts: Hsts,
   #[serde(default)]
   pub remembers: Remembers,
   #[serde(default)]

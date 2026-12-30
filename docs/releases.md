@@ -112,7 +112,7 @@ surface::serve(&surface, surface::listen(4400).await?, app).await?;
 | Setting | Does |
 | --- | --- |
 | `HOST`, `PORT` | The address to listen on. Without `HOST` only this machine can reach it |
-| `PUBLIC_HOST` | The names people reach it by over HTTPS, with commas between them. Outside dev mode, the server sends `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload` for any matching host, instructing browsers to require HTTPS on every subdomain for two years |
+| `PUBLIC_HOST` | The names people reach it by over HTTPS, with commas between them. Outside dev mode, the server sends `Strict-Transport-Security` for any matching host, as [HTTPS only](#https-only) says |
 | `OPEN` | `1` opens the app in a browser once it listens. `cargo surface dev` sets it on a Mac, and `0` stops that |
 | `SURFACE_PROVE` | Checks every part against one made from nothing. It is not in a program built without `tools` |
 | `SURFACE_SOURCE` | The folder that holds `surface.json` and the views, if it is not the app's own |
@@ -139,6 +139,18 @@ Name it `__Host-session` and set it with `Path=/; Secure; HttpOnly; SameSite=Lax
 ## When a session ends
 
 Answer a patch with `ask.answer().open("signed-out").signed_out().send()`, and a page with a redirect to sign in. A link or a page someone goes to is then loaded in full, which reaches the redirect. A form, a menu or a draft opens the dialog and leaves the page as it is, with everything that was typed. `<SignedOut href="/login">` is that dialog.
+
+## HTTPS only
+
+`hsts` in `surface.json` says how far the two years of `Strict-Transport-Security` reach:
+
+| `hsts` | Sends | Holds for |
+| --- | --- | --- |
+| `"preload"`, or left out | `max-age=63072000; includeSubDomains; preload` | The host and every subdomain, and the host may be put on the list browsers ship with |
+| `"subdomains"` | `max-age=63072000; includeSubDomains` | The host and every subdomain |
+| `"host"` | `max-age=63072000` | The host |
+
+A browser that has seen the header refuses plain HTTP until the time is up, so choose `"host"` while a subdomain still needs it. Apps served as one program on the same host need the same setting.
 
 ## Behind a proxy
 

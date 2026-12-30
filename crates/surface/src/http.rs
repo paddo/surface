@@ -653,6 +653,20 @@ pub(crate) mod tests {
     assert_eq!(wider, strict.replace("img-src 'self'", "img-src 'self' https://tiles.example"));
   }
   #[tokio::test]
+  async fn strict_transport_reaches_as_far_as_the_app_says() {
+    for (set, sent) in [
+      (serde_json::json!({}), "max-age=63072000; includeSubDomains; preload"),
+      (serde_json::json!({"hsts": "subdomains"}), "max-age=63072000; includeSubDomains"),
+      (serde_json::json!({"hsts": "host"}), "max-age=63072000"),
+    ] {
+      let s = surface_set(set);
+      let app = s.around(Router::new().route("/", get(async || "hi"))).merge(s.health());
+      for address in ["/", "/healthz/alive"] {
+        assert_eq!(asks(&app, "GET", address, &[("host", "app.test")]).await.1["strict-transport-security"], sent, "{address}");
+      }
+    }
+  }
+  #[tokio::test]
   async fn a_failure_is_answered_in_the_format_that_was_asked_for() {
     let app = app();
     let (status, _, said) = asks(&app, "GET", "/fails", &[]).await;
