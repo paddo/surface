@@ -122,6 +122,21 @@ surface::serve(&surface, surface::listen(4400).await?, app).await?;
 
 Run `publish` once for each release, before any copy of it starts. It keeps trying for a few seconds when the store does not answer. If every copy ran it, none could start or go back to an older release while the store was down.
 
+## Files of older releases
+
+A page that is open while a release goes out asks for scripts by the names it was built with. A link or a form on it brings the new release. Until then, an island whose script changed does nothing if the old file is gone.
+
+A container that serves one release takes its `build/store/` with it when it is replaced, so give the app a store that outlives it:
+
+| Store | Use it when |
+| --- | --- |
+| `SURFACE_STORE` on a disk or a mounted bucket | Every copy and the `publish` step can reach the same folder |
+| `App::store` with a `Store` over a bucket, which is a `get` and a `put` | The copies share no folder |
+
+- While copies of two releases run side by side, a new page can ask an old copy for its styles and scripts. The old copy finds them in the store if `publish` ran first.
+- Each release is compared with the last one published, so `publish` stops one that no longer takes what open pages send. Without a lasting store there is nothing to compare with.
+- Nothing removes files from the store. A rule that deletes by age can take a file the last release still used, because an unchanged file is uploaded once.
+
 ## Stopping
 
 A program that is asked to stop leaves in three steps, so a balancer can move people to another copy first:
