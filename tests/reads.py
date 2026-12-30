@@ -127,6 +127,7 @@ def part(d, id):
 
 
 def session(program):
+  program.env.pop("STOCK_DATABASE", None)
   s = program.serve(SURFACE_PROVE="1")
   t = Tab(s, {"name": "ada"})
   t.ask("GET", "/stock", patch=False)
@@ -158,6 +159,7 @@ def session(program):
 
 
 def here(program):
+  program.env.pop("STOCK_DATABASE", None)
   s = program.serve(SURFACE_PROVE="1")
   a, b = Tab(s, {"name": "ada"}), Tab(s, {"name": "bo"})
   d = a.ask("GET", "/stock", patch=False)
