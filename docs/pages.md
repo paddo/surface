@@ -1,6 +1,6 @@
 # Pages
 
-Slow parts, long lists, shared pages, light and dark, stylesheets, letters and themes.
+Slow parts, long lists, shared pages, languages, light and dark, stylesheets, letters and themes.
 
 ## Slow parts
 
@@ -40,6 +40,34 @@ The address in `from` has to be whole. A value printed inside an address is enco
 A page drawn with `shared: true` is the same for everyone and can be cached. `from="/yours"` on an element fills it for whoever is looking, once the page is open. Until then it shows what it holds, so give it the same height.
 
 For markdown answers, `ask.markdown` sends a private response (`Cache-Control: private, no-cache`, `Vary: accept, cookie`) and `ask.markdown_shared` sends a public, cached response (`Cache-Control: public, max-age=60`, `Vary: accept`).
+
+## Languages
+
+`reader.language` in `surface.json` is the language of every page.
+
+Dates, numbers and money are written as `Intl` writes them in Node 24 for `de`, `es`, `fr`, `nl`, `pt`, `pt-PT`, `en-GB`, `en-IE` and `en-US`. `pt` is Brazilian, as it is in `Intl`. Another region of one of these languages is written as the language is. Every other tag, `en` and `en-AU` included, is written as `24 December, 3:05 pm` and `$1,234.50`, where `$` is the Australian dollar.
+
+| In a view | `de` | `en-US` |
+| --- | --- | --- |
+| `{at.date()}`, with the year unless it is this one | 24. Dezember | December 24 |
+| `{at.full()}` | 24. Dezember 2026 | December 24, 2026 |
+| `{at.day()}`, with the year unless it is this one | Donnerstag, 24. Dezember | Thursday, December 24 |
+| `{at.short()}` | Do., 24. Dez. | Thu, Dec 24 |
+| `{at.brief()}` | 24. Dez. | Dec 24 |
+| `{at.dated()}` | 24. Dez. 2026 | Dec 24, 2026 |
+| `{at.month()}` | Dezember 2026 | December 2026 |
+| `{at.weekday()}` | Donnerstag | Thursday |
+| `{at.time()}` | 15:05 | 3:05 PM |
+| `{at.usual()}` or `{at}` | 24. Dezember um 15:05 | December 24 at 3:05 PM |
+| `{at.ago()}` | vor 5 Minuten | 5 minutes ago |
+| `{n}` | 12.345 | 12,345 |
+| `{cost}` | 20,00 € | €20.00 |
+| `{cost.price()}`, with no cents on a whole amount | 20 € | €20 |
+
+- `Reader` has the same as methods, and also `decimal(12345, 1)` for 1.234,5 and `percent(25)` for 25 %.
+- The euro, the pound, the yen and the American, Australian and New Zealand dollars have signs. Any other currency prints its code.
+- A time names its zone by the abbreviation in the time zone database, such as CET, in every language.
+- `tests/intl.mjs` in `surface-view` prints the values the tests compare with.
 
 ## Light and dark
 

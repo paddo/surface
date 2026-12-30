@@ -429,13 +429,13 @@ impl Comp<'_> {
       let look = match e {
         Expr::Show(_, Form::Moment(look)) => Some(*look),
         Expr::Show(_, Form::Number | Form::Money) => None,
-        Expr::Call(_, m, _) if m == "count" => None,
+        Expr::Call(_, m, _) if m == "count" || m == "price" => None,
         Expr::Call(_, m, _) if let Some(look) = Look::named(m) => Some(look),
         _ => return,
       };
       self.p.reads.extend(match look {
         Some(Look::Iso) => &[][..],
-        Some(Look::Ago) => &["now"],
+        Some(Look::Ago) => &["now", "language"],
         Some(_) => &["zone", "language"],
         None => &["language"],
       })

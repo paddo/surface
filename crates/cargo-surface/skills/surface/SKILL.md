@@ -65,7 +65,7 @@ Run `parts` before writing a component, because the kit may have it. To choose, 
 - A stylesheet applies to its own view. Colours, spaces and sizes are tokens, such as `var(--space-4)`. Set your own in `app/theme/tokens.css`.
 - Give every control a name. Put a field in `<Field>` with a `<Field.Label>`, and say what is wrong with it in `error`.
 - Use `<NumberField>` for a number, `<select>` for a short list and `<Picker>` for a long one.
-- Use `Moment` and `Money` from `surface::view` in models. A `Moment` prints in the reader's time zone.
+- Use `Moment` and `Money` from `surface::view` in models. A `Moment` prints in the reader's time zone, and both print in the language of the page. `{cost.price()}` leaves out the cents of a whole amount.
 
 ## Adding behaviour
 

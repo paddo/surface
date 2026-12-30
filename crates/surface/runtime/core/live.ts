@@ -11,8 +11,10 @@ type Row = { key: unknown; el: Element; scope: Scope; runs: Run[] };
 
 let fresh = 0;
 
-const { format } = new Intl.NumberFormat(document.documentElement.lang || undefined);
-export const count = (n: number, one: string, many: string) => `${format(n)} ${n === 1 ? one : many}`;
+const lang = document.documentElement.lang || undefined;
+const { format } = new Intl.NumberFormat(lang);
+const plural = new Intl.PluralRules(lang);
+export const count = (n: number, one: string, many: string) => `${format(n)} ${plural.select(n) === "one" ? one : many}`;
 export const trim = (text: string) => text.replace(/^[ \t\n\f\r]+|[ \t\n\f\r]+$/g, "");
 
 const watch = (b: Bind, fn: Fn, put: (value: any) => void, held?: unknown) => {

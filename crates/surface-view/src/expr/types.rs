@@ -6,7 +6,8 @@ use crate::{Ty, hint, near, reader::Look};
 
 const TEXT_LENGTH: &str = "text has no len() in a view, because Rust counts bytes and the browser counts UTF-16 units";
 const METHODS: &str = "a list has len(), is_empty() and contains(x); text has is_empty() and trim(); a number has count('one', 'many'); \
-    a moment has usual(), ago(), date(), time(), day() and short(); money has above(x); what is wrong with a form has at(field)";
+    a moment has usual(), ago(), date(), time(), day(), short(), full(), brief(), dated(), month() and weekday(); \
+    money has price() and above(x); what is wrong with a form has at(field)";
 
 pub(crate) fn on_the_server(t: &Ty) -> (String, Option<String>) {
   (
@@ -123,6 +124,13 @@ impl Env {
       (Ty::List(_) | Ty::Str | Ty::View | Ty::Wrong, "is_empty", []) => Ok(Ty::Bool),
       (Ty::Str, "trim", []) => Ok(Ty::Str),
       (t @ Ty::Moment, m, []) if Look::named(m).is_some() => {
+        if self.live(x)? {
+          Err(on_the_server(&t))
+        } else {
+          Ok(Ty::Str)
+        }
+      }
+      (t @ Ty::Money, "price", []) => {
         if self.live(x)? {
           Err(on_the_server(&t))
         } else {

@@ -15,6 +15,7 @@ pub mod form;
 pub mod html;
 pub mod ir;
 pub mod kept;
+mod locale;
 mod model;
 #[cfg(feature = "check")]
 pub mod parts;

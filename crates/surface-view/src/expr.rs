@@ -322,6 +322,20 @@ impl<'a> V<'a> {
   }
 }
 
+fn write_money(x: &V<'_>, v: &Vars<'_>, short: bool, o: &mut String) {
+  let m = x.held();
+  if let (Datum::Int(minor), Datum::Str(c)) =
+    (v.resolve(m.field("minor").unwrap_or(&NULL)).datum(), v.resolve(m.field("currency").unwrap_or(&NULL)).datum())
+  {
+    v.reader.write_money(minor, c, short, o);
+  }
+}
+fn money(x: &V<'_>, v: &Vars<'_>, short: bool) -> String {
+  let mut o = String::new();
+  write_money(x, v, short, &mut o);
+  o
+}
+
 pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
   let said = |s: String| V::Text(s.into());
   match e {
@@ -428,6 +442,7 @@ pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
               && (0..list.len()).any(|i| list.index(i).is_some_and(|item| V::Held(v.resolve(item)).same(&y))),
           )
         }
+        "price" => said(money(&x, v, true)),
         m => Look::named(m).map_or(V::Held(&NULL), |look| said(v.reader.moment(Moment(x.int().unwrap_or(0)), look))),
       }
     }
@@ -444,16 +459,7 @@ pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
       match k {
         Form::Number => said(v.reader.number(x.int().unwrap_or(0))),
         Form::Moment(l) => said(v.reader.moment(Moment(x.int().unwrap_or(0)), *l)),
-        Form::Money => {
-          let m = x.held();
-          let mut o = String::new();
-          if let (Datum::Int(minor), Datum::Str(c)) =
-            (v.resolve(m.field("minor").unwrap_or(&NULL)).datum(), v.resolve(m.field("currency").unwrap_or(&NULL)).datum())
-          {
-            v.reader.write_money(minor, c, &mut o);
-          }
-          said(o)
-        }
+        Form::Money => said(money(&x, v, false)),
         Form::Encoded => said(encoded(&x.text())),
         Form::Link => {
           let s = x.text();
@@ -525,7 +531,7 @@ pub(crate) fn write_expr(e: &Expr, v: &Vars<'_>, o: &mut String, html: bool) {
       let n = eval(x, v).int().unwrap_or(0);
       v.reader.write_number(n, o);
       o.push(' ');
-      write_expr(if n == 1 { &a[0] } else { &a[1] }, v, o, html);
+      write_expr(if v.reader.one(n) { &a[0] } else { &a[1] }, v, o, html);
     }
     Expr::Call(x, m, _) if Look::named(m).is_some() => {
       v.reader.write_moment(Moment(eval(x, v).int().unwrap_or(0)), Look::named(m).unwrap(), o);
@@ -534,16 +540,10 @@ pub(crate) fn write_expr(e: &Expr, v: &Vars<'_>, o: &mut String, html: bool) {
       Form::Number => v.reader.write_number(eval(x, v).int().unwrap_or(0), o),
       Form::Moment(l) => v.reader.write_moment(Moment(eval(x, v).int().unwrap_or(0)), *l, o),
       Form::Money => {
-        let x = eval(x, v);
-        let m = x.held();
-        if let (Datum::Int(minor), Datum::Str(c)) =
-          (v.resolve(m.field("minor").unwrap_or(&NULL)).datum(), v.resolve(m.field("currency").unwrap_or(&NULL)).datum())
-        {
-          let start = o.len();
-          v.reader.write_money(minor, c, o);
-          if html {
-            esc_tail(o, start);
-          }
+        let start = o.len();
+        write_money(&eval(x, v), v, false, o);
+        if html {
+          esc_tail(o, start);
         }
       }
       Form::Encoded => match eval(x, v) {

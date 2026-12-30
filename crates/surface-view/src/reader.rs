@@ -1,4 +1,7 @@
-use crate::{Moment, Money};
+use crate::{
+  Moment, Money,
+  locale::{Locale, Place},
+};
 use jiff::{
   Timestamp,
   civil::{Date, DateTime},
@@ -24,6 +27,11 @@ pub enum Look {
   Day,
   Short,
   Ago,
+  Full,
+  Brief,
+  Dated,
+  Month,
+  Weekday,
   Iso,
 }
 impl Look {
@@ -35,6 +43,11 @@ impl Look {
       "day" => Look::Day,
       "short" => Look::Short,
       "ago" => Look::Ago,
+      "full" => Look::Full,
+      "brief" => Look::Brief,
+      "dated" => Look::Dated,
+      "month" => Look::Month,
+      "weekday" => Look::Weekday,
       _ => return None,
     })
   }
@@ -57,26 +70,24 @@ impl std::fmt::Display for Unclear {
 }
 impl std::error::Error for Unclear {}
 
-const MONTHS: [&str; 12] =
-  ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const MONTHS_SHORT: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const WEEKDAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const WEEKDAYS_SHORT: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+pub(crate) fn digits(mut n: u64, buf: &mut [u8; 20]) -> &str {
+  let mut i = buf.len();
+  loop {
+    i -= 1;
+    buf[i] = b'0' + (n % 10) as u8;
+    n /= 10;
+    if n == 0 {
+      return std::str::from_utf8(&buf[i..]).unwrap();
+    }
+  }
+}
 
 pub(crate) fn push_u64(n: u64, o: &mut String) {
   if n < 10 {
     o.push((b'0' + n as u8) as char);
     return;
   }
-  let mut buf = [0u8; 20];
-  let mut i = buf.len();
-  let mut cur = n;
-  while cur > 0 {
-    i -= 1;
-    buf[i] = b'0' + (cur % 10) as u8;
-    cur /= 10;
-  }
-  o.push_str(std::str::from_utf8(&buf[i..]).unwrap());
+  o.push_str(digits(n, &mut [0; 20]));
 }
 
 pub(crate) fn push_i64(n: i64, o: &mut String) {
@@ -106,14 +117,14 @@ pub(crate) fn push_i128(n: i128, o: &mut String) {
 }
 
 #[inline]
-fn push_two(n: i8, o: &mut String) {
+pub(crate) fn push_two(n: i8, o: &mut String) {
   let u = n as u8;
   o.push((b'0' + u / 10) as char);
   o.push((b'0' + u % 10) as char);
 }
 
 #[inline]
-fn push_year(y: i16, o: &mut String) {
+pub(crate) fn push_year(y: i16, o: &mut String) {
   if y < 0 {
     o.push('-');
   }
@@ -128,42 +139,6 @@ fn push_year(y: i16, o: &mut String) {
     }
   }
   push_u64(u as u64, o);
-}
-
-#[inline]
-fn push_time_12h(hour: i8, minute: i8, o: &mut String) {
-  let h12 = match hour {
-    0 => 12u8,
-    1..=12 => hour as u8,
-    _ => (hour - 12) as u8,
-  };
-  push_u64(h12 as u64, o);
-  o.push(':');
-  push_two(minute, o);
-  o.push_str(if hour < 12 { " am" } else { " pm" });
-}
-
-fn fmt_u64(mut n: u64, neg: bool, buf: &mut [u8; 27]) -> &str {
-  let mut i = buf.len();
-  let mut digits = 0usize;
-  loop {
-    if digits > 0 && digits.is_multiple_of(3) {
-      i -= 1;
-      buf[i] = b',';
-    }
-    i -= 1;
-    buf[i] = b'0' + (n % 10) as u8;
-    n /= 10;
-    digits += 1;
-    if n == 0 {
-      break;
-    }
-  }
-  if neg {
-    i -= 1;
-    buf[i] = b'-';
-  }
-  std::str::from_utf8(&buf[i..]).unwrap()
 }
 
 impl Reader {
@@ -222,63 +197,27 @@ impl Reader {
     }
     let dt = self.zone.to_datetime(t);
     let now = self.now_date().unwrap_or_else(|| dt.date());
-    let same_year = dt.year() == now.year();
-    let same_day = dt.date() == now;
-    let month_idx = (dt.month() - 1) as usize;
-    let wday_idx = dt.weekday().to_monday_zero_offset() as usize;
+    let this_year = dt.year() == now.year();
+    let l = self.locale();
     match look {
-      Look::Date => {
-        push_u64(dt.day() as u64, o);
-        o.push(' ');
-        o.push_str(MONTHS[month_idx]);
-        if !same_year {
-          o.push(' ');
-          push_year(dt.year(), o);
-        }
-      }
-      Look::Time => {
-        push_time_12h(dt.hour(), dt.minute(), o);
-        if self.named {
-          let info = self.zone.to_offset_info(t);
-          let abbr = info.abbreviation();
-          if !abbr.is_empty() {
-            o.push(' ');
-            o.push_str(abbr);
+      Look::Date => l.write_date(if this_year { l.date } else { l.full }, dt, o),
+      Look::Day => l.write_date(if this_year { l.day } else { l.day_full }, dt, o),
+      Look::Full => l.write_date(l.full, dt, o),
+      Look::Short => l.write_date(l.short, dt, o),
+      Look::Brief => l.write_date(l.brief, dt, o),
+      Look::Dated => l.write_date(l.dated, dt, o),
+      Look::Month => l.write_date(l.month, dt, o),
+      Look::Weekday => l.write_date("%W", dt, o),
+      Look::Usual | Look::Time => {
+        if look == Look::Usual {
+          if dt.date() == now {
+            o.push_str(l.today);
+          } else {
+            l.write_date(if this_year { l.date } else { l.full }, dt, o);
           }
+          o.push_str(l.at);
         }
-      }
-      Look::Day => {
-        o.push_str(WEEKDAYS[wday_idx]);
-        o.push(' ');
-        push_u64(dt.day() as u64, o);
-        o.push(' ');
-        o.push_str(MONTHS[month_idx]);
-        if !same_year {
-          o.push(' ');
-          push_year(dt.year(), o);
-        }
-      }
-      Look::Short => {
-        o.push_str(WEEKDAYS_SHORT[wday_idx]);
-        o.push(' ');
-        push_u64(dt.day() as u64, o);
-        o.push(' ');
-        o.push_str(MONTHS_SHORT[month_idx]);
-      }
-      Look::Usual => {
-        if same_day {
-          o.push_str("today, ");
-        } else {
-          push_u64(dt.day() as u64, o);
-          o.push(' ');
-          o.push_str(MONTHS[month_idx]);
-          if !same_year {
-            o.push(' ');
-            push_year(dt.year(), o);
-          }
-          o.push_str(", ");
-        }
-        push_time_12h(dt.hour(), dt.minute(), o);
+        l.write_time(dt.hour(), dt.minute(), o);
         if self.named {
           let info = self.zone.to_offset_info(t);
           let abbr = info.abbreviation();
@@ -298,86 +237,103 @@ impl Reader {
   }
   fn write_ago(&self, m: Moment, o: &mut String) {
     let s = self.now.0.saturating_sub(m.0);
+    let ago = &self.locale().ago;
+    let mut say = |n: i64, words: &str| {
+      let (before, after) = words.split_once('%').unwrap_or((words, ""));
+      o.push_str(before);
+      push_i64(n, o);
+      o.push_str(after);
+    };
     match s {
       ..-60 => self.write_moment(m, Look::Usual, o),
-      -60..60 => o.push_str("just now"),
-      60..3600 => {
-        self.write_count(s / 60, "minute", "minutes", o);
-        o.push_str(" ago");
-      }
-      3600..86400 => {
-        self.write_count(s / 3600, "hour", "hours", o);
-        o.push_str(" ago");
-      }
-      86400..172800 => o.push_str("yesterday"),
-      172800..604800 => {
-        self.write_count(s / 86400, "day", "days", o);
-        o.push_str(" ago");
-      }
-      604800..1209600 => o.push_str("last week"),
+      -60..60 => o.push_str(ago.now),
+      60..3600 => say(s / 60, ago.minutes[usize::from(s / 60 > 1)]),
+      3600..86400 => say(s / 3600, ago.hours[usize::from(s / 3600 > 1)]),
+      86400..172800 => o.push_str(ago.yesterday),
+      172800..259200 => o.push_str(ago.two_days),
+      259200..604800 => say(s / 86400, ago.days),
+      604800..1209600 => o.push_str(ago.last_week),
       _ => self.write_moment(m, Look::Date, o),
     }
   }
+  fn locale(&self) -> &'static Locale {
+    Locale::of(&self.language)
+  }
   pub(crate) fn write_number(&self, n: i64, o: &mut String) {
-    let mut buf = [0u8; 27];
-    o.push_str(fmt_u64(n.unsigned_abs(), n < 0, &mut buf));
-  }
-  pub fn number(&self, n: i64) -> String {
-    let mut buf = [0u8; 27];
-    fmt_u64(n.unsigned_abs(), n < 0, &mut buf).to_owned()
-  }
-  pub(crate) fn write_count(&self, n: i64, one: &str, many: &str, o: &mut String) {
-    self.write_number(n, o);
-    o.push(' ');
-    o.push_str(if n == 1 { one } else { many });
-  }
-  pub fn count(&self, n: i64, one: &str, many: &str) -> String {
-    let word = if n == 1 { one } else { many };
-    let mut o = String::with_capacity(word.len() + 8);
-    self.write_count(n, one, many, &mut o);
-    o
-  }
-  pub(crate) fn write_money(&self, minor: i64, currency: &str, o: &mut String) {
-    let (sign, places) = match currency {
-      "AUD" => ("$", 2),
-      "NZD" => ("NZ$", 2),
-      "USD" => ("US$", 2),
-      "GBP" => ("£", 2),
-      "EUR" => ("€", 2),
-      "JPY" => ("¥", 0),
-      "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX" | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => {
-        ("", 0)
-      }
-      "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => ("", 3),
-      _ => ("", 2),
-    };
-    let unit = 10u64.pow(places);
-    let mag = minor.unsigned_abs();
-    let (whole, part) = (mag / unit, mag % unit);
-    if minor < 0 {
+    if n < 0 {
       o.push('-');
     }
-    o.push_str(sign);
-    let mut buf = [0u8; 27];
-    o.push_str(fmt_u64(whole, false, &mut buf));
-    if places > 0 {
-      o.push('.');
-      let mut frac = [b'0'; 3];
-      let mut rem = part;
-      for slot in frac[..places as usize].iter_mut().rev() {
-        *slot = b'0' + (rem % 10) as u8;
-        rem /= 10;
+    self.locale().write_grouped(n.unsigned_abs(), o);
+  }
+  pub fn number(&self, n: i64) -> String {
+    let mut o = String::new();
+    self.write_number(n, &mut o);
+    o
+  }
+  pub fn decimal(&self, n: i64, places: u8) -> String {
+    let mut o = String::from(if n < 0 { "-" } else { "" });
+    self.locale().write_places(n.unsigned_abs(), places.into(), &mut o);
+    o
+  }
+  pub fn percent(&self, n: i64) -> String {
+    self.number(n) + self.locale().percent
+  }
+  pub(crate) fn one(&self, n: i64) -> bool {
+    self.locale().one(n)
+  }
+  pub fn count(&self, n: i64, one: &str, many: &str) -> String {
+    let mut o = self.number(n);
+    o.push(' ');
+    o.push_str(if self.one(n) { one } else { many });
+    o
+  }
+  pub(crate) fn write_money(&self, minor: i64, currency: &str, short: bool, o: &mut String) {
+    let places = match currency {
+      "JPY" | "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX" | "UYI" | "VND" | "VUV" | "XAF" | "XOF"
+      | "XPF" => 0,
+      "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
+      _ => 2,
+    };
+    let (mag, unit, l) = (minor.unsigned_abs(), 10u64.pow(places), self.locale());
+    let sign = l.sign(currency);
+    let minus = if minor < 0 { "-" } else { "" };
+    let amount = |o: &mut String| {
+      if short && mag % unit == 0 { l.write_grouped(mag / unit, o) } else { l.write_places(mag, places as usize, o) }
+    };
+    let shown = sign.unwrap_or(currency);
+    match l.place {
+      Place::After => {
+        o.push_str(minus);
+        amount(o);
+        o.push('\u{a0}');
+        o.push_str(shown);
       }
-      o.push_str(std::str::from_utf8(&frac[..places as usize]).unwrap());
-    }
-    if sign.is_empty() {
-      o.push(' ');
-      o.push_str(currency);
+      Place::JoinedOrCodeLast if sign.is_none() => {
+        o.push_str(minus);
+        amount(o);
+        o.push(' ');
+        o.push_str(currency);
+      }
+      place => {
+        let late = place == Place::BeforeMinus;
+        o.push_str(if late { "" } else { minus });
+        o.push_str(shown);
+        if sign.is_none() || matches!(place, Place::Before | Place::BeforeMinus) {
+          o.push('\u{a0}');
+        }
+        o.push_str(if late { minus } else { "" });
+        amount(o);
+      }
     }
   }
   pub fn money(&self, m: &Money) -> String {
     let mut o = String::with_capacity(16);
-    self.write_money(m.minor, &m.currency, &mut o);
+    self.write_money(m.minor, &m.currency, false, &mut o);
+    o
+  }
+  pub fn price(&self, m: &Money) -> String {
+    let mut o = String::with_capacity(16);
+    self.write_money(m.minor, &m.currency, true, &mut o);
     o
   }
 
