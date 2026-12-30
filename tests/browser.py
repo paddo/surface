@@ -440,13 +440,10 @@ def languages(app):
     if lang() != tag or [g.split(" ")[0] for g in got] != own["numbers"]:
       wrong.append((tag, lang(), got))
   check("a live view counts as the server does in every language", not wrong, str(wrong[:2]))
-  plain, own = app.ask("/shop/tide-mug").headers, app.ask("/shop/tide-mug", cookie="language=fr")
+  plain, own = app.ask("/shop/tide-mug"), app.ask("/shop/tide-mug", cookie="language=fr")
   check(
-    "a shared page is kept for one reader when the reader chose its language",
-    plain["cache-control"].startswith("public")
-    and own.headers["cache-control"].startswith("private")
-    and "cookie" in own.headers["vary"]
-    and '<html lang="fr"' in own.read().decode(),
+    "a page cached for everyone is the same whatever language a reader chose",
+    plain.headers["cache-control"].startswith("public") and plain.read() == own.read() and "language" not in str(own.headers["vary"]),
     str(own.headers.items()),
   )
   check("no page error in another language", not faults(app.errors), app.errors[:4])

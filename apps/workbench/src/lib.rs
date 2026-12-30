@@ -32,7 +32,8 @@ pub fn app() -> App {
   .library(KIT)
   .library(BLOCKS)
   .language(|ask| match ask.cookie("language") {
-    "" => Language::Address("en-AU".into()),
+    _ if ask.address().starts_with("/shop/") => Language::Address("en-AU".into()),
+    "" => Language::Reader("en-AU".into()),
     chosen => Language::Reader(chosen.into()),
   })
   .alone(Router::new().route("/", get(|| async { Redirect::to("/services") })))
