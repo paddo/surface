@@ -1,10 +1,18 @@
-use crate::{Changes, Library, Page, Surface, sites::Framing, store::Store};
+use crate::{Ask, Changes, Library, Page, Surface, sites::Framing, store::Store};
 use axum::Router;
 use std::{collections::BTreeMap, sync::Arc};
 use surface_view::Fault;
 
 pub type Fields = BTreeMap<&'static str, Vec<String>>;
 pub type ReadForms = fn() -> Result<Fields, Vec<Fault>>;
+
+/// `Address` lets a shared page be cached for everyone, so a choice that read a cookie or a header is a `Reader`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Language {
+  Address(String),
+  Reader(String),
+}
+pub(crate) type Speak = Arc<dyn Fn(&Ask) -> Language + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Settings {
@@ -19,6 +27,7 @@ pub struct Settings {
   pub(crate) among: bool,
   pub(crate) frame: Option<Framing>,
   pub(crate) leads: Vec<String>,
+  pub(crate) speak: Option<Speak>,
   pub(crate) libraries: Vec<Library>,
 }
 impl Settings {
@@ -35,6 +44,7 @@ impl Settings {
       among: false,
       frame: None,
       leads: vec![],
+      speak: None,
       libraries: vec![],
     }
   }
@@ -68,6 +78,10 @@ impl Settings {
   }
   pub fn form_action_origins(mut self, sites: impl IntoIterator<Item = impl Into<String>>) -> Settings {
     self.leads.extend(sites.into_iter().map(Into::into));
+    self
+  }
+  pub fn language(mut self, choose: impl Fn(&Ask) -> Language + Send + Sync + 'static) -> Settings {
+    self.speak = Some(Arc::new(choose));
     self
   }
   pub fn library(mut self, l: Library) -> Settings {
@@ -130,6 +144,10 @@ impl App {
   }
   pub fn form_action_origins(mut self, sites: impl IntoIterator<Item = impl Into<String>>) -> App {
     self.settings = self.settings.form_action_origins(sites);
+    self
+  }
+  pub fn language(mut self, choose: impl Fn(&Ask) -> Language + Send + Sync + 'static) -> App {
+    self.settings = self.settings.language(choose);
     self
   }
   pub fn forms(mut self, read: ReadForms) -> App {

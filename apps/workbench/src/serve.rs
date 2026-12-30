@@ -49,7 +49,7 @@ fn theme(ask: &Ask) -> Result<Arc<Theme>, Response> {
   Ok(kept.insert((own, Arc::new(made))).1.clone())
 }
 async fn shop(Path(id): Path<String>, ask: Ask) -> Result<Response, Response> {
-  let (theme, reader) = (theme(&ask)?, ask.surface.anyone());
+  let (theme, reader) = (theme(&ask)?, ask.anyone());
   let all: Vec<Value> = serde_json::from_str(include_str!("harbour.json")).unwrap();
   let data = all.into_iter().find(|p| p["product"]["id"] == id).ok_or_else(|| StatusCode::NOT_FOUND.into_response())?;
   if !theme.holds(&data) {

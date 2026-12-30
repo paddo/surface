@@ -43,7 +43,27 @@ For markdown answers, `ask.markdown` sends a private response (`Cache-Control: p
 
 ## Languages
 
-`reader.language` in `surface.json` is the language of every page.
+`reader.language` in `surface.json` is the language of every page, unless the app chooses one for each request:
+
+```rust
+App::new(home, 4400, pages, routes).language(|ask| {
+  if ask.address().starts_with("/nl/") {
+    Language::Address("nl".into())
+  } else if ask.address().starts_with("/invite/") {
+    Language::Reader(ask.prefers(&["en-IE", "nl", "pt-PT"]).unwrap_or("en-IE").into())
+  } else {
+    Language::Address("en-IE".into())
+  }
+})
+```
+
+- The choice sets `lang` on `<html>`, and dates, times, numbers and money are written in it. `ask.reader.language` holds it, so a handler picks its text by it.
+- It is made before the handler runs, and again for each address a live page or `refresh_or` draws. Error pages have it too.
+- `Language::Address` says that the address alone decided. Use `Language::Reader` when a cookie or a header had a say: a page with `shared: true` is then sent as private, because a cache would give it to the next person.
+- `ask.prefers` gives the first of these languages that `Accept-Language` asks for.
+- Parts, frames and `ask.keep` are kept for each language. A read is not, so put the language in the name of a read that holds translated text.
+- Draw a shared page with `ask.anyone()`, which has the language of the page and the time zone of the site.
+- A link to a page in another language loads it in full. A form that changes the language needs `native`.
 
 Dates, numbers and money are written as `Intl` writes them in Node 24 for `de`, `es`, `fr`, `nl`, `pt`, `pt-PT`, `en-GB`, `en-IE` and `en-US`. `pt` is Brazilian, as it is in `Intl`. Another region of one of these languages is written as the language is. Every other tag, `en` and `en-AU` included, is written as `24 December, 3:05 pm` and `$1,234.50`, where `$` is the Australian dollar.
 

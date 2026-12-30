@@ -4,7 +4,7 @@ mod serve;
 
 use axum::{Router, response::Redirect, routing::get};
 use models::*;
-use surface::{App, page};
+use surface::{App, Language, page};
 use surface_kit::{BLOCKS, KIT};
 
 pub fn app() -> App {
@@ -31,5 +31,9 @@ pub fn app() -> App {
   )
   .library(KIT)
   .library(BLOCKS)
+  .language(|ask| match ask.cookie("language") {
+    "" => Language::Address("en-AU".into()),
+    chosen => Language::Reader(chosen.into()),
+  })
   .alone(Router::new().route("/", get(|| async { Redirect::to("/services") })))
 }

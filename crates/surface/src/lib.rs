@@ -41,7 +41,7 @@ pub mod scripts;
 #[cfg(feature = "tools")]
 pub mod theme;
 
-pub use app::{App, Fields, ReadForms, Settings};
+pub use app::{App, Fields, Language, ReadForms, Settings};
 pub use changes::{Changes, Cursor};
 pub use cli::{listen, run, run_async, start};
 pub use config::{Budgets, Config, Layout, Modules, ReaderConfig};

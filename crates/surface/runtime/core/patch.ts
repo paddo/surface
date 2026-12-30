@@ -231,6 +231,7 @@ export const fetchPatch = async (url: string, init: RequestInit = {}) => {
 };
 const from = (answer: Response) => answer.headers.get("surface-build");
 export const outdated = (answer: Response) => from(answer) !== doc.documentElement.dataset.build;
+const translated = (answer: Response) => answer.headers.get("surface-language") !== doc.documentElement.lang;
 export const failed = (answer: Response) => !answer.ok && (!from(answer) || (answer.status >= 500 && outdated(answer)));
 const leave = (url: string) => {
   load(url);
@@ -280,7 +281,12 @@ export const visit = async (url: string, signal: AbortSignal, quiet: boolean, ov
   const asked = known?.at ?? performance.now();
   const answer = await (known?.answer ?? get(url, holding(), signal));
   if (signal.aborted) return 0;
-  if (outdated(answer) || answer.status === 401 || (answer.headers.get("surface-kind") ?? "") !== (doc.documentElement.dataset.kind ?? ""))
+  if (
+    outdated(answer) ||
+    translated(answer) ||
+    answer.status === 401 ||
+    (answer.headers.get("surface-kind") ?? "") !== (doc.documentElement.dataset.kind ?? "")
+  )
     return leave(url);
   const status = await show(answer, !quiet, asked, false, signal);
   if (status) tag = answer.headers.get("etag");
@@ -294,7 +300,7 @@ export const refresh = async (whole = false) => {
     const answer = await get(here, { ...(whole ? {} : holding()), ...(tag && !whole ? { "if-none-match": tag } : {}) });
     if (location.href !== here) return 0;
     if (answer.status >= 500 && failed(answer)) return 0;
-    if (outdated(answer)) {
+    if (outdated(answer) || translated(answer)) {
       await import("@surface/keep").then(
         (m) => m.stash(),
         () => {},

@@ -20,7 +20,7 @@ A page asks with `_format=patch` in the address. These headers go with it:
 
 ## An answer
 
-An answer is HTML: a row of `<template>` elements, applied in order. `surface-kind` in its headers names the kind of page it is for. A page of another kind has other scripts, so the browser loads the address in full.
+An answer is HTML: a row of `<template>` elements, applied in order. `surface-kind` in its headers names the kind of page it is for. A page of another kind has other scripts, so the browser loads the address in full. `surface-language` names the language of the answer, and a link or a refresh that brings another one than `lang` on `<html>` is loaded in full too.
 
 | Attribute | Does |
 | --- | --- |

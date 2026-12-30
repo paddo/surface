@@ -1,12 +1,12 @@
-use super::{Format, Now, Surface, cookie, guard::safe, plan, said};
+use super::{Format, Now, Surface, cookie, guard::safe, plan, said, vary};
 use crate::{
-  ViewModel,
+  Language, ViewModel,
   changes::topic,
   reads::{Mine, Own, Reading, clock, titled},
 };
 use axum::{
   extract::{FromRequestParts, Request},
-  http::{HeaderMap, StatusCode, Uri, header, request::Parts},
+  http::{HeaderMap, HeaderValue, StatusCode, Uri, header, request::Parts},
   response::{IntoResponse, Response},
 };
 use std::{
@@ -44,6 +44,7 @@ pub struct Ask {
   pub(super) path: Arc<str>,
   pub(super) get: bool,
   pub(super) now: Arc<Now>,
+  pub(super) reader_chose_language: bool,
   pub(crate) who: Option<Arc<str>>,
   pub(crate) state: Arc<AskState>,
   pub(crate) only: Option<Arc<HashSet<String>>>,
@@ -98,6 +99,7 @@ impl Ask {
       get: safe(r.method()),
       headers: Arc::new(r.headers().clone()),
       now: surface.now(),
+      reader_chose_language: false,
       who: None,
       state: Arc::new(AskState {
         own: Own::default(),
@@ -109,6 +111,22 @@ impl Ask {
       only: None,
       surface,
     }
+    .spoken()
+  }
+  fn spoken(mut self) -> Ask {
+    if let Some(speak) = &self.surface.0.speak {
+      let chosen = speak(&self);
+      self.reader_chose_language = matches!(chosen, Language::Reader(_));
+      let (Language::Address(tag) | Language::Reader(tag)) = chosen;
+      self.reader.language = tag;
+    }
+    self
+  }
+  pub(super) fn public(&self, shared: bool) -> bool {
+    shared && !self.reader_chose_language
+  }
+  pub(super) fn vary(&self, shared: bool) -> HeaderValue {
+    HeaderValue::from_static(vary(shared, self.reader_chose_language))
   }
   pub(crate) fn elsewhere(&self, address: &str) -> Ask {
     Ask {
@@ -129,6 +147,7 @@ impl Ask {
       reader: self.reader.later(Reader::now()),
       ..self.clone()
     }
+    .spoken()
   }
   pub fn as_user(mut self, who: impl Into<Arc<str>>) -> Ask {
     self.who = Some(who.into());
@@ -179,9 +198,31 @@ impl Ask {
   pub fn is_secure(&self) -> bool {
     self.surface.0.news.is_none() && self.surface.public(&self.headers)
   }
+  pub fn anyone(&self) -> Reader {
+    let mut reader = self.surface.anyone();
+    reader.language.clone_from(&self.reader.language);
+    reader
+  }
   pub fn in_timezone(mut self, zone: &str) -> Ask {
     self.reader = self.reader.at_place(zone, false);
     self
+  }
+  pub fn prefers<'a>(&self, offered: &[&'a str]) -> Option<&'a str> {
+    let said = self.headers.get_all(header::ACCEPT_LANGUAGE).iter().filter_map(|v| v.to_str().ok());
+    let mut wanted: Vec<(&str, f32)> = said
+      .flat_map(|v| v.split(','))
+      .map(|one| {
+        let (tag, rest) = one.split_once(';').unwrap_or((one, ""));
+        (tag.trim(), rest.trim().strip_prefix("q=").map_or(1.0, |q| q.parse().unwrap_or(0.0)))
+      })
+      .filter(|w| w.1 > 0.0)
+      .collect();
+    wanted.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let language = |tag: &str| tag.split('-').next().unwrap_or("").to_ascii_lowercase();
+    wanted.iter().find_map(|(tag, _)| {
+      let exact = offered.iter().find(|o| o.eq_ignore_ascii_case(tag));
+      exact.or_else(|| offered.iter().find(|o| language(o) == language(tag))).copied()
+    })
   }
   pub fn query(&self, n: &str) -> Cow<'_, str> {
     let q = self.path.split_once('?').map_or("", |x| x.1);

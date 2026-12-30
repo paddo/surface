@@ -4,7 +4,7 @@ import re
 import time
 
 from engine import NAME, OFFLINE, clipboard, faults, front, phone, stopped, write
-from harness import check, on_a_server, skipped, suite
+from harness import ROOT, check, on_a_server, skipped, suite
 
 R = random.Random(7)
 W = ["", "iss", " sub ", "tier", 'a<b&"c"', "store.code", "\u00a0iss", "ünï"]
@@ -380,6 +380,46 @@ def policy(app):
     and r["loose0"] == "refused"
     and r["secondPolicy"] == "TypeError",
   )
+
+
+def languages(app):
+  pg = app.watched()
+  said = json.loads((ROOT / "crates/surface-view/tests/intl.json").read_text())
+
+  def speak(tag):
+    pg.context.add_cookies([{"name": "language", "value": tag, "url": app.url()}])
+
+  def lang():
+    return pg.evaluate("document.documentElement.lang")
+
+  pg.goto("/services")
+  pg.evaluate("window.__doc=1")
+  speak("de")
+  pg.click("nav >> text=Findings")
+  pg.wait_for_function("()=>window.__doc===undefined&&document.readyState==='complete'")
+  check("a link to a page in another language loads it in full", lang() == "de" and pg.url.endswith("/findings"), str((lang(), pg.url)))
+  pg.goto("/parts")
+  check(
+    "a time is written in the language of its page", " um " in pg.locator("time").first.inner_text(), pg.locator("time").first.inner_text()
+  )
+  wrong = []
+  for tag, own in said["languages"].items():
+    speak(tag)
+    pg.goto("/client")
+    got = pg.evaluate("async(ns)=>{const {count}=await import('@surface/live');return ns.map(n=>count(n,'one','many'))}", said["numbers"])
+    if lang() != tag or [g.split(" ")[0] for g in got] != own["numbers"]:
+      wrong.append((tag, lang(), got))
+  check("a live view counts as the server does in every language", not wrong, str(wrong[:2]))
+  plain, own = app.ask("/shop/tide-mug").headers, app.ask("/shop/tide-mug", cookie="language=fr")
+  check(
+    "a shared page is kept for one reader when the reader chose its language",
+    plain["cache-control"].startswith("public")
+    and own.headers["cache-control"].startswith("private")
+    and "cookie" in own.headers["vary"]
+    and '<html lang="fr"' in own.read().decode(),
+    str(own.headers.items()),
+  )
+  check("no page error in another language", not faults(app.errors), app.errors[:4])
 
 
 def shell(app):
@@ -1388,6 +1428,7 @@ SECTIONS = {
   "reader": reader,
   "shop": shop,
   "policy": policy,
+  "languages": languages,
   "shell": shell,
   "shell-look": shell_look,
   "parts": parts,

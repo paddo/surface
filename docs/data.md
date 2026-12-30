@@ -15,7 +15,7 @@ let members = ask.read(format!("members {site}")).told(format!("site/{site}/memb
 | Nothing | It is made each time |
 | `.told(topic)` | It is right until that topic changes. A read can name several |
 | `.ttl(duration)` | How long to trust a read, whether changes are heard or not |
-| `.shared()` | It is the same for everyone. Without it, it is kept for the person named with `ask.as_user` |
+| `.shared()` | It is the same for everyone. Without it, it is kept for the person named with `ask.as_user`. Translated text needs its language in the name of the read |
 | `.weight(bytes)` | About how much memory it takes, for the limit in `Settings::cache_bytes` |
 
 After a write, `ask.changed(["site/12/members"]).await` says what is out of date. Whoever made the change never sees the page from before it, whichever copy answers next.

@@ -1,4 +1,4 @@
-use super::{Ask, Format, OWN, Patch, SHARED, guard::host, guard::local_path, patch::print, push_escaped, said, vary};
+use super::{Ask, Format, OWN, Patch, SHARED, guard::host, guard::local_path, patch::print, push_escaped, said};
 use crate::{
   held::Drawn,
   late::{self, Coming, Late},
@@ -105,16 +105,27 @@ impl Ask {
     self.markdown_as(text, true)
   }
   fn markdown_as(&self, text: String, shared: bool) -> Response {
-    let vary = if shared { "accept" } else { "accept, cookie" };
+    let vary = if shared { self.vary(true) } else { HeaderValue::from_static("accept, cookie") };
     if self.format == Format::Markdown {
-      let cache = if shared && self.surface.0.news.is_none() { SHARED } else { OWN };
-      return ([(header::CONTENT_TYPE, "text/markdown; charset=utf-8"), (header::CACHE_CONTROL, cache), (header::VARY, vary)], text)
+      let cache = if self.public(shared) && self.surface.0.news.is_none() { SHARED } else { OWN };
+      return (
+        [
+          (header::CONTENT_TYPE, HeaderValue::from_static("text/markdown; charset=utf-8")),
+          (header::CACHE_CONTROL, HeaderValue::from_static(cache)),
+          (header::VARY, vary),
+        ],
+        text,
+      )
         .into_response();
     }
     if !local_path(&self.path) {
       return StatusCode::BAD_REQUEST.into_response();
     }
-    ([(header::CACHE_CONTROL, "no-store"), (header::VARY, vary)], Redirect::temporary(&Format::Markdown.on(&self.path))).into_response()
+    (
+      [(header::CACHE_CONTROL, HeaderValue::from_static("no-store")), (header::VARY, vary)],
+      Redirect::temporary(&Format::Markdown.on(&self.path)),
+    )
+      .into_response()
   }
   pub fn page(&self, regions: &[(&str, View)], d: Document) -> Response {
     if self.patch {
@@ -224,7 +235,7 @@ impl Ask {
       + if follow { 128 } else { 0 };
     let mut html = String::with_capacity(cap);
     html.push_str("<!doctype html><html lang=\"");
-    html.push_str(&inner.lang);
+    push_escaped(&self.reader.language, &mut html);
     html.push_str("\" data-build=\"");
     html.push_str(&now.release.id);
     html.push('"');
@@ -336,8 +347,8 @@ impl Ask {
     let mut r = (
       [
         (header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8")),
-        (header::CACHE_CONTROL, HeaderValue::from_static(if d.shared && inner.news.is_none() { SHARED } else { OWN })),
-        (header::VARY, HeaderValue::from_static(vary(d.shared))),
+        (header::CACHE_CONTROL, HeaderValue::from_static(if self.public(d.shared) && inner.news.is_none() { SHARED } else { OWN })),
+        (header::VARY, self.vary(d.shared)),
         (header::X_FRAME_OPTIONS, HeaderValue::from_static(if same { "SAMEORIGIN" } else { "DENY" })),
         (header::CONTENT_SECURITY_POLICY, csp),
       ],
@@ -451,6 +462,7 @@ fn idle_preloads<'a, 'r: 'a>(
 pub(crate) fn seal(script: &str) -> String {
   base64::prelude::BASE64_STANDARD.encode(sha2::Sha256::digest(script.as_bytes()))
 }
+
 fn policy(at: &str, map: &str, first: &str, styles: &[String], leads: &[String], framed: &str, frames: bool) -> String {
   let mut out = String::with_capacity(280 + at.len() * (3 + styles.len()) + map.len() + first.len());
   out.push_str("default-src 'none'; script-src ");

@@ -1,7 +1,6 @@
 use super::{
-  Ask, BUILD, Format, OWN, SHARED, escape,
+  Ask, BUILD, Format, LANGUAGE, OWN, SHARED, escape,
   guard::{host, local_path},
-  vary,
 };
 use crate::{held::Drawn, live};
 use axum::{
@@ -245,7 +244,11 @@ impl Patch<'_> {
   }
   pub fn send(self) -> Response {
     let kind = self.kind;
+    let language = HeaderValue::from_str(&self.ask.reader.language);
     let mut r = self.sent();
+    if let Ok(language) = language {
+      r.headers_mut().insert(LANGUAGE, language);
+    }
     if !kind.is_empty() {
       r.headers_mut().insert(KIND, HeaderValue::from_static(kind));
     }
@@ -253,7 +256,7 @@ impl Patch<'_> {
   }
   fn sent(self) -> Response {
     let build = self.ask.now.build_header.clone();
-    let cache = if self.shared && !self.no_store {
+    let cache = if self.ask.public(self.shared) && !self.no_store {
       SHARED
     } else if self.no_store || self.short.is_some() {
       "no-store"
@@ -263,7 +266,7 @@ impl Patch<'_> {
     let head = [
       (header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8")),
       (header::CACHE_CONTROL, HeaderValue::from_static(cache)),
-      (header::VARY, HeaderValue::from_static(vary(self.shared))),
+      (header::VARY, self.ask.vary(self.shared)),
       (header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'")),
       (BUILD, build.clone()),
     ];
@@ -292,7 +295,7 @@ impl Patch<'_> {
         [
           (header::ETAG, etag_val),
           (header::CACHE_CONTROL, HeaderValue::from_static(cache)),
-          (header::VARY, HeaderValue::from_static(vary(self.shared))),
+          (header::VARY, self.ask.vary(self.shared)),
           (BUILD, build),
         ],
       )

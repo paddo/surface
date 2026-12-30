@@ -17,6 +17,7 @@ pub use {
 
 use crate::{
   Config, Page, Places, Settings, ViewModel,
+  app::Speak,
   changes::{Changes, Cursor},
   held::Held,
   live,
@@ -61,6 +62,7 @@ use tower::{Layer, Service, ServiceExt};
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) const BUILD: HeaderName = HeaderName::from_static("surface-build");
+const LANGUAGE: HeaderName = HeaderName::from_static("surface-language");
 const OUTLINES: usize = 2_000_000;
 const SHARED: &str = "public, max-age=60";
 const OWN: &str = "private, no-cache";
@@ -130,7 +132,7 @@ struct Inner {
   remembers: Option<(String, String)>,
   mine_cookie: String,
   reader: Reader,
-  lang: String,
+  speak: Option<Speak>,
 }
 
 #[derive(Clone)]
@@ -219,7 +221,6 @@ impl Surface {
     let proofs = (cfg!(feature = "tools") && std::env::var_os("SURFACE_PROVE").is_some()).then(Mutex::default);
     let mine_cookie = format!("surface-mine{}", settings.at.replace('/', "-"));
     let reader = Reader::new(&config.reader.language, &config.reader.zone, None, Moment(0));
-    let lang = escape(&config.reader.language).into_owned();
     let remembers = config.remembers.script().map(|(script, hash)| (format!("<script>{script}</script>"), format!(" 'sha256-{hash}'")));
     let now_arc = Arc::new(now);
     Surface(Arc::new(Inner {
@@ -227,7 +228,7 @@ impl Surface {
       remembers,
       mine_cookie,
       reader,
-      lang,
+      speak: settings.speak,
       shown: news.is_some().then(Shown::default),
       #[cfg(feature = "tools")]
       parts: config.themes.iter().map(|t| p.at(t)).collect(),
@@ -430,8 +431,12 @@ pub(crate) fn takes(h: &HeaderMap, coding: &str) -> bool {
     true
   })
 }
-fn vary(shared: bool) -> &'static str {
-  if shared { "accept" } else { "cookie" }
+fn vary(shared: bool, reader_chose: bool) -> &'static str {
+  match (shared, reader_chose) {
+    (false, _) => "cookie",
+    (true, false) => "accept",
+    (true, true) => "accept, accept-language, cookie",
+  }
 }
 pub(crate) fn push_escaped(s: &str, out: &mut String) {
   let mut from = 0;
@@ -494,6 +499,7 @@ pub fn decode_form<T: Model + DeserializeOwned>(b: &Bytes) -> Result<T, StatusCo
 #[cfg(test)]
 pub(crate) mod tests {
   use super::*;
+  use crate::Language;
 
   pub(crate) fn surface() -> Surface {
     surface_with(Settings::new("."))
@@ -561,6 +567,74 @@ pub(crate) mod tests {
     assert_eq!(asks(&app, "POST", "/hook", &[]).await.2, "heard");
     let (_, heads, said) = asks(&app, "GET", "/ask?q=1&_format=patch", &[]).await;
     assert_eq!((said.as_str(), heads.contains_key("x-content-type-options")), ("/ask?q=1", true));
+  }
+  fn in_languages() -> (Router, Arc<AtomicU64>) {
+    let choose = |ask: &Ask| match ask.address().split(['/', '?']).nth(1) {
+      Some("nl") => Language::Address("nl".into()),
+      Some("yours") => Language::Reader(ask.prefers(&["en-GB", "fr", "pt-PT"]).unwrap_or("en-GB").into()),
+      _ => Language::Address("en-GB".into()),
+    };
+    let s = surface_with(Settings::new(".").changes(Changes::alone()).language(choose));
+    let drawn = Arc::new(AtomicU64::new(0));
+    let count = drawn.clone();
+    let page = async move |ask: Ask, d: Document| {
+      let (asked, count) = (&ask, &count);
+      let draw = async || {
+        asked.read("n").told("n").shared().get(|| async { Ok::<_, Infallible>(()) }).await?;
+        count.fetch_add(1, Ordering::Relaxed);
+        Ok(View::kept(&format!("<p id=\"n\">{}</p>", asked.reader.number(12_345))))
+      };
+      ask.show::<Infallible>(d).part_of("n", (), draw).shared().send().await.unwrap()
+    };
+    let each = page.clone();
+    let own = get(async move |ask: Ask| each(ask, Document::titled("N")).await);
+    let shared = get(async move |ask: Ask| page(ask, Document::titled("N").shared()).await);
+    let fails = get(async || defer(|ask| ask.reader.language.clone().into_response()));
+    let elsewhere = get(async |ask: Ask| ask.elsewhere("/nl").reader.language);
+    let pages = ["/", "/nl", "/yours"].into_iter().fold(Router::new(), |all, at| all.route(at, own.clone()));
+    let pages = pages.route("/shared", shared.clone()).route("/nl/shared", shared.clone()).route("/yours/shared", shared);
+    (s.around(pages.route("/nl/fails", fails).route("/elsewhere", elsewhere)), drawn)
+  }
+
+  #[tokio::test]
+  async fn a_page_is_drawn_and_kept_in_the_language_chosen_for_it() {
+    let (app, drawn) = in_languages();
+    let french = [("accept-language", "de, fr-CA;q=0.8, en;q=0.5, *;q=0.1")];
+    for _ in 0..2 {
+      for (address, heads, language, n) in
+        [("/", &[][..], "en-GB", "12,345"), ("/nl", &[], "nl", "12.345"), ("/yours", &french, "fr", "12\u{202f}345")]
+      {
+        let said = asks(&app, "GET", address, heads).await.2;
+        assert!(said.contains(&format!("<html lang=\"{language}\"")) && said.contains(&format!(">{n}</p>")), "{said}");
+      }
+    }
+    assert_eq!(drawn.load(Ordering::Relaxed), 3);
+    let (_, heads, said) = asks(&app, "GET", "/?_format=patch", &[]).await;
+    assert_eq!(heads["surface-language"], "en-GB");
+    let held = said.split_once("data-is=\"").unwrap().1.split_once('"').unwrap().0;
+    let holds = format!("n={held}");
+    let again = async |address| asks(&app, "GET", address, &[("surface-holds", &*holds)]).await;
+    assert!(!again("/?_format=patch").await.2.contains("12"));
+    let (_, heads, said) = again("/nl?_format=patch").await;
+    assert!(heads["surface-language"] == "nl" && said.contains("12.345"), "{said}");
+    assert_eq!(asks(&app, "GET", "/nl/fails", &[]).await.2, "nl");
+    assert_eq!(asks(&app, "GET", "/elsewhere", &[]).await.2, "nl");
+  }
+  #[tokio::test]
+  async fn a_shared_page_is_public_only_in_the_language_of_its_address() {
+    let (app, _) = in_languages();
+    for format in ["", "?_format=patch"] {
+      for (address, cache, vary) in
+        [("/shared", SHARED, "accept"), ("/nl/shared", SHARED, "accept"), ("/yours/shared", OWN, "accept, accept-language, cookie")]
+      {
+        let heads = asks(&app, "GET", &format!("{address}{format}"), &[]).await.1;
+        assert_eq!(
+          (&heads["cache-control"], &heads["vary"]),
+          (&HeaderValue::from_static(cache), &HeaderValue::from_static(vary)),
+          "{address}"
+        );
+      }
+    }
   }
   #[tokio::test]
   async fn a_failure_is_answered_in_the_format_that_was_asked_for() {

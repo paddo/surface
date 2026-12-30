@@ -87,6 +87,7 @@ Links and forms work with no script. Keep it that way: write the form and its ha
 - `ask.refuse(…)` takes the same and says that a form was wrong. Pass back what the person typed.
 - `ask.answer().toast("Saved")` adds a notice, and `.open("id")` opens a dialog.
 - `.region("main", &page).address("/orders/7")` answers a form with the page it leads to, so the browser asks for nothing more.
+- `App::language` chooses the language of each request. Say `Language::Reader` when a cookie or a header had a say in it, and `Language::Address` when the address alone decided.
 - Check what a form sends in its handler, even where the view already limits it.
 
 ## Before finishing
