@@ -292,6 +292,7 @@ impl Reader {
       "JPY" | "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX" | "UYI" | "VND" | "VUV" | "XAF" | "XOF"
       | "XPF" => 0,
       "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
+      "CLF" | "UYW" => 4,
       _ => 2,
     };
     let (mag, unit, l) = (minor.unsigned_abs(), 10u64.pow(places), self.locale());
@@ -383,9 +384,10 @@ mod tests {
     let r = Reader::new("en-AU", "UTC", None, T);
     let m = |minor, c: &str| r.money(&Money { minor, currency: c.into() });
     assert_eq!(
-      [m(123456789, "AUD"), m(-5, "AUD"), m(1500, "JPY"), m(1000, "CHF"), m(-5, "KWD")],
-      ["$1,234,567.89", "-$0.05", "¥1,500", "10.00 CHF", "-0.005 KWD"]
+      [m(123456789, "AUD"), m(-5, "AUD"), m(1500, "JPY"), m(1000, "CHF"), m(-5, "KWD"), m(12345, "CLF")],
+      ["$1,234,567.89", "-$0.05", "¥1,500", "10.00 CHF", "-0.005 KWD", "1.2345 CLF"]
     );
+    assert_eq!(r.decimal(-5, 20), "-0.00000000000000000005");
     assert_eq!(r.number(i64::MIN), "-9,223,372,036,854,775,808");
     assert_eq!([r.count(1, "service", "services"), r.count(1200, "service", "services")], ["1 service", "1,200 services"]);
   }

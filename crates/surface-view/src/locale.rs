@@ -355,14 +355,14 @@ impl Locale {
     }
   }
   pub(crate) fn write_places(&self, n: u64, places: usize, o: &mut String) {
-    let unit = 10u64.pow(places as u32);
-    self.write_grouped(n / unit, o);
+    let (whole, rest) = 10u64.checked_pow(places as u32).map_or((0, n), |unit| (n / unit, n % unit));
+    self.write_grouped(whole, o);
     if places > 0 {
       o.push(self.point);
       let from = o.len();
-      push_u64(n % unit, o);
+      push_u64(rest, o);
       let short = places - (o.len() - from);
-      o.insert_str(from, &"0000000000000000000"[..short]);
+      o.insert_str(from, &"0".repeat(short));
     }
   }
 }
