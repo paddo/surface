@@ -62,8 +62,9 @@ macro_rules! views {
         impl $crate::ViewModel for $model { const VIEW: &'static str = $name; }
     };
     (@impl use $model:ty => $name:literal) => {};
-    ($vis:vis fn $all:ident; $( $($reuse:ident)? $model:ty => $name:literal $($kind:ident)? ),+ $(,)?) => {
-        $($crate::views!(@impl $($reuse)? $model => $name);)+
+    // `$again` never matches: a repetition has to hold a variable, and an `ident` there is ambiguous with `$model`.
+    ($vis:vis fn $all:ident; $( $(use $($again:literal)?)? $model:ty => $name:literal $($kind:ident)? ),+ $(,)?) => {
+        $($crate::views!(@impl $(use $($again)?)? $model => $name);)+
         $vis fn $all() -> Vec<$crate::Page> { vec![$($crate::page::<$model>($name)$(.$kind())?),+] }
     };
 }
