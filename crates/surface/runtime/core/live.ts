@@ -11,7 +11,8 @@ type Row = { key: unknown; el: Element; scope: Scope; runs: Run[] };
 
 let fresh = 0;
 
-const lang = document.documentElement.lang || undefined;
+const tag = document.documentElement.lang;
+const lang = /^pt-(.*-)?pt$/i.test(tag) ? "pt-PT" : (/^(de|es|fr|nl|pt)(?=-|$)/i.exec(tag)?.[0] ?? "en");
 const { format } = new Intl.NumberFormat(lang);
 const plural = new Intl.PluralRules(lang);
 export const count = (n: number, one: string, many: string) => `${format(n)} ${plural.select(n) === "one" ? one : many}`;

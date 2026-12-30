@@ -433,11 +433,19 @@ def languages(app):
     "a time is written in the language of its page", " um " in pg.locator("time").first.inner_text(), pg.locator("time").first.inner_text()
   )
   wrong = []
-  for tag, own in said["languages"].items():
+  one = [-1, 0, 1, 2, 1_000_000]
+  for tag, like in [*((t, t) for t in said["languages"]), ("es-MX", "es"), ("ru", "en-GB"), ("ja", "en-GB")]:
     speak(tag)
     pg.goto("/client")
-    got = pg.evaluate("async(ns)=>{const {count}=await import('@surface/live');return ns.map(n=>count(n,'one','many'))}", said["numbers"])
-    if lang() != tag or [g.split(" ")[0] for g in got] != own["numbers"]:
+    got = pg.evaluate(
+      "async(ns)=>{const {count}=await import('@surface/live');return ns.map(n=>count(n,'one','many').split(' '))}", said["numbers"] + one
+    )
+    own = said["languages"][like]
+    if (
+      lang() != tag
+      or [n for n, _ in got[: -len(one)]] != own["numbers"]
+      or [w for _, w in got[-len(one) :]] != ["one" if single else "many" for single in own["single"]]
+    ):
       wrong.append((tag, lang(), got))
   check("a live view counts as the server does in every language", not wrong, str(wrong[:2]))
   plain, own = app.ask("/shop/tide-mug"), app.ask("/shop/tide-mug", cookie="language=fr")
