@@ -102,7 +102,7 @@ impl Policy {
     listed(&mut out, &all.styles);
     out.push_str("; connect-src 'self'");
     listed(&mut out, &all.connections);
-    out.push_str("; img-src 'self'");
+    out.push_str("; manifest-src 'self'; img-src 'self'");
     listed(&mut out, &all.images);
     let _ = write!(out, "; font-src {at}/assets/");
     listed(&mut out, &all.fonts);
@@ -163,7 +163,7 @@ mod tests {
 
   #[test]
   fn each_list_reaches_its_own_directive() {
-    let strict = "default-src 'none'; script-src https://app.test/assets/ 'sha256-m' 'sha256-i'; style-src https://app.test/assets/ https://app.test/brand/; connect-src 'self'; img-src 'self'; font-src https://app.test/assets/; form-action 'self' https://pay.example; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types surface";
+    let strict = "default-src 'none'; script-src https://app.test/assets/ 'sha256-m' 'sha256-i'; style-src https://app.test/assets/ https://app.test/brand/; connect-src 'self'; manifest-src 'self'; img-src 'self'; font-src https://app.test/assets/; form-action 'self' https://pay.example; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types surface";
     assert_eq!(header(json!({})), strict);
     let has = |s: &str| [(s.split(' ').next().unwrap().to_string(), s.to_string())];
     let directives = |h: String| h.split("; ").flat_map(has).collect::<std::collections::BTreeMap<_, _>>();

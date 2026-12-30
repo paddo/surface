@@ -113,7 +113,7 @@ An `<iframe>` can show another page of the same site, such as a preview. Draw th
 
 ## Sources from other sites
 
-A page loads scripts, styles, images, data and fonts from its own site only. `policy` in `surface.json` lists what else the content security policy lets in:
+A page loads scripts, styles, images, data, fonts and its web app manifest from its own site only. `policy` in `surface.json` lists what else the content security policy lets in:
 
 ```json
 "policy": {
