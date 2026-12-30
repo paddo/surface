@@ -1,8 +1,8 @@
 import { ends } from "@surface/ends";
 import { island } from "@surface/island";
+import { lang } from "@surface/lang";
 
 island("ui-slider", (host, parts, signal) => {
-  const lang = document.documentElement.lang || undefined;
   const { before, after } = host.dataset;
   const { fill, said } = parts;
   const inputs = [...host.querySelectorAll("input")];

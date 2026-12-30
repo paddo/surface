@@ -114,6 +114,7 @@ island("count-words", (host, parts, signal) => ({
 ```
 
 - Take the hard parts from the framework, such as `@surface/roving` for arrow keys, `@surface/listbox` for a list under a field, `@surface/menu`, `@surface/hover`, `@surface/reorder`, `@surface/splitter`, `@surface/tree`, `@surface/typeahead` and `@surface/say` for screen readers.
+- Write a number with the `lang` of `@surface/lang`, as in `n.toLocaleString(lang)`, so it matches the server's.
 - Pass `signal` to every listener.
 - Open a dialog with `open` from `@surface/overlay`, never with `showModal`.
 - List the keys in `data-keys="Arrow|Home"`, so one pressed before the script loads is replayed. `data-keys` allows only `A-Z`, `a-z`, `0-9`, `|`, `_`, `(`, `)`, `^`, `$` and `-`, with balanced parentheses.

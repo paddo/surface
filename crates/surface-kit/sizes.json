@@ -1,8 +1,8 @@
 {
   "scripts": {
     "500": ["ui-copyable", "ui-password"],
-    "1000": ["ui-check-all", "ui-code", "ui-side-toggle", "ui-signature", "ui-slider", "ui-tabs", "ui-tip", "ui-toolbar"],
-    "1500": ["ui-combobox", "ui-finder", "ui-hover-card", "ui-split", "ui-tree"],
+    "1000": ["ui-check-all", "ui-code", "ui-side-toggle", "ui-signature", "ui-tabs", "ui-tip", "ui-toolbar"],
+    "1500": ["ui-combobox", "ui-finder", "ui-hover-card", "ui-slider", "ui-split", "ui-tree"],
     "2000": ["ui-date-range", "ui-menu", "ui-number-field", "ui-reorder", "ui-tags"],
     "3000": ["ui-picker"]
   },

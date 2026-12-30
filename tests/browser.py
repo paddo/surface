@@ -432,7 +432,7 @@ def languages(app):
   check(
     "a time is written in the language of its page", " um " in pg.locator("time").first.inner_text(), pg.locator("time").first.inner_text()
   )
-  wrong = []
+  wrong, off = [], []
   one = [-1, 0, 1, 2, 1_000_000]
   for tag, like in [*((t, t) for t in said["languages"]), ("es-MX", "es"), ("ru", "en-GB"), ("ja", "en-GB")]:
     speak(tag)
@@ -447,7 +447,19 @@ def languages(app):
       or [w for _, w in got[-len(one) :]] != ["one" if single else "many" for single in own["single"]]
     ):
       wrong.append((tag, lang(), got))
+    pg.goto("/parts")
+    pg.locator("ui-slider").first.scroll_into_view_if_needed()
+    pg.wait_for_selector("ui-slider input[aria-valuetext]", state="attached")
+    slid = pg.evaluate(
+      """ns=>{const at=document.querySelector('ui-slider input'),said=document.querySelector('ui-slider output');
+      [at.min,at.max]=[Math.min(...ns),Math.max(...ns)];
+      return ns.map(n=>{at.value=n;at.dispatchEvent(new Event('input',{bubbles:true}));return [said.textContent,at.ariaValueText]})}""",
+      said["numbers"],
+    )
+    if slid != [[f"{n}%"] * 2 for n in own["numbers"]]:
+      off.append((tag, slid))
   check("a live view counts as the server does in every language", not wrong, str(wrong[:2]))
+  check("a slider writes its number as the server does in every language", not off, str(off[:2]))
   plain, own = app.ask("/shop/tide-mug"), app.ask("/shop/tide-mug", cookie="language=fr")
   check(
     "a page cached for everyone is the same whatever language a reader chose",
