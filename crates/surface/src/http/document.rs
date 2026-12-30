@@ -266,7 +266,11 @@ impl Ask {
       html.push_str(kind);
       html.push('"');
     }
-    html.push_str("><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>");
+    html.push_str("><head><meta charset=\"utf-8\">");
+    if !d.meta.iter().any(|(name, _)| *name == "viewport") {
+      html.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
+    }
+    html.push_str("<title>");
     push_escaped(&d.title, &mut html);
     html.push_str("</title>");
     html.push_str(first);
@@ -489,6 +493,20 @@ mod tests {
 
     let embed = app.oneshot(Request::builder().uri("/embed").body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(embed.headers().get(header::X_FRAME_OPTIONS).unwrap(), "SAMEORIGIN");
+  }
+
+  #[tokio::test]
+  async fn a_page_has_one_viewport() {
+    let app = surface().around(Router::new().route("/usual", get(async |ask: Ask| ask.document(Document::titled("Usual")))).route(
+      "/own",
+      get(async |ask: Ask| ask.document(Document::titled("Own").meta("viewport", "width=device-width, viewport-fit=cover"))),
+    ));
+    for (address, content) in [("/usual", "width=device-width, initial-scale=1"), ("/own", "width=device-width, viewport-fit=cover")] {
+      let r = app.clone().oneshot(Request::builder().uri(address).body(Body::empty()).unwrap()).await.unwrap();
+      let html = String::from_utf8(axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap();
+      assert_eq!(html.matches("name=\"viewport\"").count(), 1, "{html}");
+      assert!(html.contains(&format!("<meta name=\"viewport\" content=\"{content}\">")), "{html}");
+    }
   }
 
   #[tokio::test]

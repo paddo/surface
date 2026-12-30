@@ -103,6 +103,10 @@ To change the choice, set the cookie and the attribute, or remove both to follow
 
 Add `("color-scheme", "light dark")` to a `Document`'s `meta`, so the empty page is the right colour while its styles load.
 
+## Screens with a notch
+
+A page keeps clear of a notch and the bar under a phone's screen. `.meta("viewport", "width=device-width, initial-scale=1, viewport-fit=cover")` on a `Document` replaces the usual viewport, and `env(safe-area-inset-bottom)` then says how much room a control at the edge needs.
+
 ## Pages inside a page
 
 An `<iframe>` can show another page of the same site, such as a preview. Draw the outer page with `Document { allow_frames: true, .. }` and the inner page with `allow_embedding: true`. Outside dev mode, the server sends `X-Frame-Options: DENY` and `frame-ancestors 'none'` in `Content-Security-Policy` by default; `allow_embedding: true` changes them to `SAMEORIGIN` and `'self'` and leaves out `Sites::chrome` on the inner page. No other site can frame either page.
