@@ -27,6 +27,7 @@ pub struct Settings {
   pub(crate) among: bool,
   pub(crate) frame: Option<Framing>,
   pub(crate) leads: Vec<String>,
+  pub(crate) connects: Vec<String>,
   pub(crate) speak: Option<Speak>,
   pub(crate) libraries: Vec<Library>,
 }
@@ -44,6 +45,7 @@ impl Settings {
       among: false,
       frame: None,
       leads: vec![],
+      connects: vec![],
       speak: None,
       libraries: vec![],
     }
@@ -78,6 +80,10 @@ impl Settings {
   }
   pub fn form_action_origins(mut self, sites: impl IntoIterator<Item = impl Into<String>>) -> Settings {
     self.leads.extend(sites.into_iter().map(Into::into));
+    self
+  }
+  pub fn connection_origins(mut self, sites: impl IntoIterator<Item = impl Into<String>>) -> Settings {
+    self.connects.extend(sites.into_iter().map(Into::into));
     self
   }
   pub fn language(mut self, choose: impl Fn(&Ask) -> Language + Send + Sync + 'static) -> Settings {
@@ -144,6 +150,10 @@ impl App {
   }
   pub fn form_action_origins(mut self, sites: impl IntoIterator<Item = impl Into<String>>) -> App {
     self.settings = self.settings.form_action_origins(sites);
+    self
+  }
+  pub fn connection_origins(mut self, sites: impl IntoIterator<Item = impl Into<String>>) -> App {
+    self.settings = self.settings.connection_origins(sites);
     self
   }
   pub fn language(mut self, choose: impl Fn(&Ask) -> Language + Send + Sync + 'static) -> App {

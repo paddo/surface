@@ -127,6 +127,7 @@ struct Inner {
   among: bool,
   frame: Option<Framing>,
   leads: Vec<String>,
+  connects: Vec<String>,
   #[cfg(feature = "tools")]
   parts: Vec<PathBuf>,
   remembers: Option<(String, String)>,
@@ -236,6 +237,7 @@ impl Surface {
       among: settings.among,
       frame: settings.frame,
       leads: settings.leads,
+      connects: settings.connects,
       reads: Reads::new(changes, settings.shelf),
       routes: OnceLock::new(),
       proofs,

@@ -139,6 +139,7 @@ A page loads scripts, styles, images, data, fonts and its web app manifest from 
 
 - A source is an `https://` host, a wildcard such as `https://*.tiles.example`, either with a port or a path, or a path of the app's own such as `/maps/`. The app does not start with anything else in a list, such as `*` or `'unsafe-inline'`.
 - The lists hold for every page of the app.
+- An origin that is only known when the app starts, such as an API with another address in each country, goes to `Settings::connection_origins`. `Settings::form_action_origins` does the same for where a form may lead.
 - The browser refuses a script address or a worker address that a script sets as plain text, even from a listed source. A library that adds its own scripts or starts a worker needs a policy named `default`, made by a script of the app before the library starts:
 
 ```ts

@@ -344,6 +344,7 @@ impl Ask {
         inline: &if streams { format!("{first_hash} 'sha256-{}'", seal(START)) } else { first_hash.into() },
         styles: &inner.config.styles,
         leads: &inner.leads,
+        connects: &inner.connects,
         framed: if same { "'self'" } else { "'none'" },
         frames: d.allow_frames,
       })

@@ -79,6 +79,7 @@ pub(crate) struct Around<'a> {
   pub(crate) inline: &'a str,
   pub(crate) styles: &'a [String],
   pub(crate) leads: &'a [String],
+  pub(crate) connects: &'a [String],
   pub(crate) framed: &'a str,
   pub(crate) frames: bool,
 }
@@ -102,6 +103,7 @@ impl Policy {
     listed(&mut out, &all.styles);
     out.push_str("; connect-src 'self'");
     listed(&mut out, &all.connections);
+    listed(&mut out, a.connects);
     out.push_str("; manifest-src 'self'; img-src 'self'");
     listed(&mut out, &all.images);
     let _ = write!(out, "; font-src {at}/assets/");
@@ -155,6 +157,7 @@ mod tests {
       inline: " 'sha256-i'",
       styles: &["/brand/".into()],
       leads: &["https://pay.example".into()],
+      connects: &["https://api.example".into()],
       framed: "'none'",
       frames: false,
     };
@@ -163,7 +166,7 @@ mod tests {
 
   #[test]
   fn each_list_reaches_its_own_directive() {
-    let strict = "default-src 'none'; script-src https://app.test/assets/ 'sha256-m' 'sha256-i'; style-src https://app.test/assets/ https://app.test/brand/; connect-src 'self'; manifest-src 'self'; img-src 'self'; font-src https://app.test/assets/; form-action 'self' https://pay.example; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types surface";
+    let strict = "default-src 'none'; script-src https://app.test/assets/ 'sha256-m' 'sha256-i'; style-src https://app.test/assets/ https://app.test/brand/; connect-src 'self' https://api.example; manifest-src 'self'; img-src 'self'; font-src https://app.test/assets/; form-action 'self' https://pay.example; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types surface";
     assert_eq!(header(json!({})), strict);
     let has = |s: &str| [(s.split(' ').next().unwrap().to_string(), s.to_string())];
     let directives = |h: String| h.split("; ").flat_map(has).collect::<std::collections::BTreeMap<_, _>>();
@@ -171,7 +174,7 @@ mod tests {
       ("scripts", "https://js.example", "script-src https://app.test/assets/ 'sha256-m' 'sha256-i' https://js.example"),
       ("styles", "https://*.css.example", "style-src https://app.test/assets/ https://app.test/brand/ https://*.css.example"),
       ("images", "data:", "img-src 'self' data:"),
-      ("connections", "wss://live.example:8443/feed", "connect-src 'self' wss://live.example:8443/feed"),
+      ("connections", "wss://live.example:8443/feed", "connect-src 'self' wss://live.example:8443/feed https://api.example"),
       ("frames", "https://pay.example", "frame-src https://pay.example"),
       ("workers", "blob:", "worker-src https://app.test/assets/ blob:"),
       ("workers", "/maps/worker.js", "worker-src https://app.test/assets/ https://app.test/maps/worker.js"),
